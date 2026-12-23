@@ -1,4 +1,4 @@
-// Painel QuemPode: app separado, só para o responsável. O banco confere se a conta é de administrador em cada pedido.
+// Painel Trampo Certo: app separado, só para o responsável. O banco confere se a conta é de administrador em cada pedido.
 const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = s => document.querySelector(s), tela = $('#tela');
 // tabela de preços: a mesma de app/app.js. A cobrança liga e desliga na aba Números.
@@ -29,7 +29,7 @@ const MOTIVOS = [
   ['Valor errado', 'O valor não combina com o que foi pedido. Confira e corrija.'],
   ['Falta explicar', 'Explique melhor o que precisa ser feito.'],
   ['Tem contato', 'Tire telefone, e-mail, rede social ou endereço completo do texto.'],
-  ['Contra as regras', 'O anúncio não segue as regras de uso do QuemPode.']];
+  ['Contra as regras', 'O anúncio não segue as regras de uso do Trampo Certo.']];
 function perguntar(titulo, texto, botao, motivo) {
   const d = $('#dlg'); $('#dlg-t').textContent = titulo; $('#dlg-p').textContent = texto; $('#dlg-ok').textContent = botao;
   $('#dlg-l').hidden = $('#dlg-m').hidden = !motivo; $('#dlg-m').innerHTML = MOTIVOS.map(([n], i) => `<button type="button" class="claro" data-acao="motivo" data-id="${i}">${n}</button>`).join(''); $('#dlg-c').value = ''; $('#dlg-c').required = !!motivo; d.returnValue = ''; d.showModal();
@@ -37,11 +37,11 @@ function perguntar(titulo, texto, botao, motivo) {
 }
 
 function telaEntrar(erro = '') {
-  $('#topo').hidden = $('#abas').hidden = true; aba = 'aprovar'; document.title = 'Painel QuemPode'; navigator.clearAppBadge?.().catch(() => { });
-  tela.innerHTML = `<form id="f-entrar" class="entrar"><h1>Entrar no painel</h1><p class="fraco">Use o e-mail e a senha da sua conta de administrador do QuemPode.</p>
+  $('#topo').hidden = $('#abas').hidden = true; aba = 'aprovar'; document.title = 'Painel Trampo Certo'; navigator.clearAppBadge?.().catch(() => { });
+  tela.innerHTML = `<form id="f-entrar" class="entrar"><h1>Entrar no painel</h1><p class="fraco">Use o e-mail e a senha da sua conta de administrador do Trampo Certo.</p>
     <label>E-mail<input id="email" type="email" autocomplete="username" required maxlength="120"></label><label>Senha<input id="senha" type="password" autocomplete="current-password" required maxlength="72"></label>
     <label class="marcar"><input type="checkbox" id="mostrar">Mostrar senha</label><p class="erro" role="alert" ${erro ? '' : 'hidden'}>${esc(erro)}</p><button>Entrar</button>
-    <p class="fraco">Esqueceu ou ainda não criou a senha? <a href="${esc(C.app)}?p=entrar" target="_blank" rel="noopener">Crie uma nova no QuemPode</a> e volte aqui.</p></form>`;
+    <p class="fraco">Esqueceu ou ainda não criou a senha? <a href="${esc(C.app)}?p=entrar" target="_blank" rel="noopener">Crie uma nova no Trampo Certo</a> e volte aqui.</p></form>`;
 }
 const cartao = (v, extra, botoes) => {
   const valor = v.valor ? dinheiro(v.valor) + ' ' + ({ hora: 'por hora', dia: 'por dia', servico: 'pelo serviço', mes: 'por mês' })[v.cobranca] : 'Valor a combinar';
@@ -112,7 +112,7 @@ function desenhar() {
   const novas = d.empresas.filter(e => e.estado === 'analise'), certas = d.empresas.filter(e => e.estado === 'conferida');
   const planos = d.empresas.filter(e => e.plano?.avisou);
   const pendentes = planos.length + novas.length + d.analise.length + conferir.length + d.denuncias.length + d.conversas.length;
-  document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
+  document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel Trampo Certo'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
   $('#topo').hidden = false;
   const quantos = { aprovar: planos.length + d.analise.length + conferir.length + novas.length, denuncias: d.denuncias.length + d.conversas.length };
   $('#abas').hidden = false;
@@ -199,7 +199,7 @@ const acoes = {
   async 'ligar-aviso'() {
     if (LOCAL) localStorage.setItem('aviso-painel-teste', 'https://teste.local/painel-' + crypto.randomUUID());
     else {
-      if (await Notification.requestPermission() !== 'granted') return dizer('Os avisos ficaram bloqueados. Libere as notificações do Painel QuemPode nas configurações do celular.');
+      if (await Notification.requestPermission() !== 'granted') return dizer('Os avisos ficaram bloqueados. Libere as notificações do Painel Trampo Certo nas configurações do celular.');
       const reg = await navigator.serviceWorker.ready;
       if (!await reg.pushManager.getSubscription()) await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) });
     }
