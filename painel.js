@@ -62,6 +62,7 @@ async function abrir() {
   }
   dados = d; desenhar();
 }
+const contaRapidos = a => { const n = a.servicos.filter(s => s.rapido).length; return n ? `⚡ ${n} de ${a.servicos.length} em Serviço rápido` : '⚡ A área não aparece em Serviço rápido'; };
 const ABAS = { aprovar: 'Aprovar', denuncias: 'Denúncias', servicos: 'Serviços', numeros: 'Números' };
 function desenhar() {
   const d = dados;
@@ -81,7 +82,8 @@ function desenhar() {
   servicos: () => `<section><h2>Adicionar serviço</h2><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
       <label id="s-nova-l" hidden>Nome da área nova<input id="s-nova" minlength="2" maxlength="30" placeholder="Ex.: Festas e eventos"></label><label>Nome do serviço<input id="s-nome" required minlength="2" maxlength="40" autocomplete="off" placeholder="Ex.: Montador de móveis"></label><div class="acoes"><button>Adicionar</button></div></form></section>
     <section><h2>Áreas e serviços do app</h2><p class="fraco">É o que aparece para quem anuncia e para quem procura trabalho. A opção "Outro" já existe em todas as áreas.</p>
-      <div class="grade">${d.areas.map(a => `<article class="cartao"><h3>${esc(a.area)}</h3><p class="fraco">${plural(a.servicos.length, 'serviço', 'serviços')}, ${plural(a.no_ar, 'anúncio no ar', 'anúncios no ar')}</p><ul class="servicos">${a.servicos.map(s => `<li><span>${esc(s.nome)}${s.no_ar ? ` <small>${s.no_ar} no ar</small>` : ''}</span><button class="claro" data-acao="tirar-servico" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-label="Tirar ${esc(s.nome)}">Tirar</button></li>`).join('')}</ul></article>`).join('')}</div></section>`,
+      <p class="fraco">Toque em <b>⚡ Rápido</b> para escolher o que aparece em Serviço rápido. Azul aparece, branco não aparece. Em Diária e Emprego, continua tudo.</p>
+      <div class="grade">${d.areas.map(a => `<article class="cartao"><h3>${esc(a.area)}</h3><p class="fraco">${plural(a.servicos.length, 'serviço', 'serviços')}, ${plural(a.no_ar, 'anúncio no ar', 'anúncios no ar')}</p><div class="rapidos"><span>${contaRapidos(a)}</span><button class="claro" data-acao="area-rapida" data-id="${esc(a.area)}">${a.servicos.some(s => s.rapido) ? 'Desligar todos' : 'Ligar todos'}</button></div><ul class="servicos">${a.servicos.map(s => `<li><span>${esc(s.nome)}${s.no_ar ? ` <small>${s.no_ar} no ar</small>` : ''}</span><button class="claro raio" data-acao="rapido" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-pressed="${!!s.rapido}" aria-label="${esc(s.nome)} em Serviço rápido">⚡ Rápido</button><button class="claro" data-acao="tirar-servico" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-label="Tirar ${esc(s.nome)}">Tirar</button></li>`).join('')}</ul></article>`).join('')}</div></section>`,
   numeros: () => `<section><h2>Números</h2><div class="dados">
       ${dado(n.pessoas, n.pessoas === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas', `${n.hoje} hoje, ${n.semana} nos últimos 7 dias`)}
       ${dado(n.instalacoes, n.instalacoes === 1 ? 'celular com o app' : 'celulares com o app', `${n.instalacoes_semana} nos últimos 7 dias`)}
@@ -94,6 +96,14 @@ function desenhar() {
 }
 const acoes = {
   aba(k) { aba = k; desenhar(); scrollTo(0, 0); $('#abas [aria-current]').focus({ preventScroll: true }); },
+  async rapido(nome, b) { // muda só este cartão, para a tela não pular
+    const a = dados.areas.find(x => x.area === b.dataset.area), s = a.servicos.find(x => x.nome === nome), ligar = !s.rapido;
+    await rpc('admin_servico_rapido', { qual_area: a.area, qual_nome: nome, ligar }); s.rapido = ligar; pintarRapidos(b.closest('article'), a);
+  },
+  async 'area-rapida'(area, b) {
+    const a = dados.areas.find(x => x.area === area), ligar = !a.servicos.some(s => s.rapido);
+    await rpc('admin_servico_rapido', { qual_area: area, qual_nome: null, ligar }); a.servicos.forEach(s => { s.rapido = ligar; }); pintarRapidos(b.closest('article'), a);
+  },
   async 'tirar-servico'(nome, b) {
     const area = b.dataset.area, ultimo = dados.areas.find(a => a.area === area)?.servicos.length === 1;
     if (!await perguntar(`Tirar "${nome}"?`, (ultimo ? `É o último serviço de ${area}: a área também some do app. ` : 'Quem for anunciar não vê mais essa opção. ') + 'Os anúncios já feitos continuam iguais.', 'Tirar')) return;
@@ -115,6 +125,10 @@ const acoes = {
   async bloquear(id, b) { if (!await perguntar(`Bloquear ${b.dataset.nome}?`, 'Os anúncios somem do app e a pessoa não consegue mais usar a conta.', 'Bloquear')) return; await rpc('admin_bloquear', { pessoa: id, bloquear: true }); await abrir(); dizer('Pessoa bloqueada.'); },
   async desbloquear(id) { await rpc('admin_bloquear', { pessoa: id, bloquear: false }); await abrir(); dizer('Pessoa desbloqueada.'); },
 };
+function pintarRapidos(c, a) {
+  c.querySelector('.rapidos span').textContent = contaRapidos(a); c.querySelector('[data-acao=area-rapida]').textContent = a.servicos.some(s => s.rapido) ? 'Desligar todos' : 'Ligar todos';
+  c.querySelectorAll('.raio').forEach(b => b.setAttribute('aria-pressed', a.servicos.find(s => s.nome === b.dataset.id).rapido));
+}
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
   b.disabled = true; try { await acoes[b.dataset.acao](b.dataset.id, b); } catch (x) { console.warn(x); dizer(traduzir(x)); } finally { b.disabled = false; }
