@@ -63,8 +63,38 @@ async function abrir() {
     if (/jwt|not authenticated|permission denied/i.test(e?.message)) return telaEntrar();
     throw e;
   }
-  dados = d; desenhar();
+  dados = d; await conferirAviso(); desenhar();
 }
+// ===== avisos no celular do responsável. A chave é a pública, a mesma do app =====
+const CHAVE_AVISOS = 'BOGhJotEj4rXUt2d5AkAdmjHw6ANk5j2OBl52G5H2ZurT586SE69L6Krinv4O5wccl9cgx7BWVRYwgfUNhDF9L0';
+const podeAvisar = () => LOCAL || 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
+const b64 = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+let avisoLigado = false, confereAviso = true, audio;
+async function inscricao() {
+  if (LOCAL) { const e = localStorage.getItem('aviso-painel-teste'); return e && { endpoint: e, keys: { p256dh: 'chave-de-teste-123', auth: 'segredo-teste' } }; }
+  try { return (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.toJSON() || null; } catch { return null; }
+}
+async function conferirAviso() { // uma vez por abertura: garante que este celular continua na lista
+  if (!confereAviso) return; confereAviso = false;
+  const s = podeAvisar() && (LOCAL || Notification.permission === 'granted') && await inscricao(); avisoLigado = !!s;
+  if (s) await rpc('admin_aviso', { p: s, ligar: true }).catch(e => { console.warn(e); avisoLigado = false; });
+}
+document.addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { } });
+function tocar() {
+  if (audio?.state !== 'running') return;
+  [[659.25, 0], [880, .11], [1318.5, .22]].forEach(([nota, quando]) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + quando;
+    o.frequency.value = nota; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.16, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + .7); o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .75);
+  });
+}
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chegou) { tocar(); tentar(); } });
+async function desligarAviso() {
+  const s = await inscricao(); if (!s) return;
+  await rpc('admin_aviso', { p: { endpoint: s.endpoint }, ligar: false });
+  if (LOCAL) localStorage.removeItem('aviso-painel-teste'); else await (await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription())?.unsubscribe().catch(() => { });
+  avisoLigado = false;
+}
+const caixaAvisos = () => avisoLigado ? '' : `<section class="cartao convite"><h2>Quer ser avisado no celular?</h2><p>Chega uma notificação quando tiver anúncio novo, pagamento ou empresa para conferir.</p>${podeAvisar() ? '<div class="acoes"><button data-acao="ligar-aviso">Ativar avisos</button></div>' : `<p class="fraco">${/iphone|ipad/i.test(navigator.userAgent) ? 'No iPhone, instale o painel na tela de início e abra por lá.' : 'Este navegador não recebe avisos. Tente pelo Chrome.'}</p>`}</section>`;
 const CHAVES = { aleatoria: 'Chave aleatória', celular: 'Celular', email: 'E-mail', documento: 'CPF ou CNPJ' };
 const tipoDaChave = c => /@/.test(c) ? 'email' : /^\+/.test(c) ? 'celular' : /^\d+$/.test(c) ? 'documento' : 'aleatoria';
 const limparChave = (t, c) => t === 'celular' ? '+55' + c.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') : t === 'documento' ? c.replace(/\D/g, '') : c.trim().toLowerCase();
@@ -85,7 +115,7 @@ function desenhar() {
   $('#abas').hidden = false;
   $('#abas').innerHTML = Object.entries(ABAS).map(([k, t]) => `<button type="button" data-acao="aba" data-id="${k}" ${k === aba ? 'aria-current="page"' : ''}>${t}${quantos[k] ? ` <span class="quantos">${quantos[k]}</span>` : ''}</button>`).join('');
   tela.innerHTML = {
-  aprovar: () => secao('Conferir pagamento', conferir.map(v => cartao(v, `<p class="bom">Disse que pagou ${dinheiro(v.falta)} em ${hora(v.avisou)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button><button class="claro" data-acao="nao-caiu" data-id="${esc(v.id)}">Não caiu</button>`)))
+  aprovar: () => caixaAvisos() + secao('Conferir pagamento', conferir.map(v => cartao(v, `<p class="bom">Disse que pagou ${dinheiro(v.falta)} em ${hora(v.avisou)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button><button class="claro" data-acao="nao-caiu" data-id="${esc(v.id)}">Não caiu</button>`)))
     + secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
     + secao('Empresas para conferir', novas.map(e => empresa(e, `<button data-acao="empresa-ok" data-id="${esc(e.pessoa)}">Confirmar</button><button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Recusar</button>`)))
     + secao('Aceitos, esperando o Pix', esperando.map(v => cartao(v, `<p class="fraco">Falta pagar ${dinheiro(v.falta)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button>`))),
@@ -106,6 +136,7 @@ function desenhar() {
       ${dado(n.candidaturas, n.candidaturas === 1 ? 'candidatura' : 'candidaturas', plural(n.conversas, 'conversa começada', 'conversas começadas'))}
       ${dado(n.avisos, n.avisos === 1 ? 'pessoa com avisos ligados' : 'pessoas com avisos ligados')}</div>
       <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>
+    <section><h2>Avisos neste celular</h2>${avisoLigado ? '<div class="cartao"><p class="bom">Ligados: anúncio novo, pagamento e empresa.</p><div class="acoes"><button class="claro" data-acao="desligar-aviso">Desligar avisos</button></div></div>' : caixaAvisos()}</section>
     <section><h2>Cobrança dos anúncios</h2><form id="f-cobranca" class="cartao"><p class="${d.cobranca.ligada ? 'bom' : 'fraco'}">${d.cobranca.ligada ? 'Ligada: o anúncio aceito só vai ao ar depois que você confirmar o Pix.' : 'Desligada: anunciar é grátis, e o anúncio aceito vai direto ao ar.'}</p>
       <label>Tipo da chave Pix<select id="k-tipo">${Object.entries(CHAVES).map(([k, t]) => `<option value="${k}" ${k === tipoDaChave(d.cobranca.chave) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label>Chave Pix<input id="k-chave" required maxlength="77" autocomplete="off" value="${esc(d.cobranca.chave)}"></label><label>Nome de quem recebe, igual ao do banco<input id="k-nome" required minlength="3" maxlength="25" autocomplete="off" value="${esc(d.cobranca.nome)}"></label>
@@ -131,7 +162,7 @@ const acoes = {
     await rpc('admin_servico', { qual_area: area, qual_nome: nome, tirar: true }); await abrir(); dizer('Serviço excluído da lista.');
   },
   atualizar: async () => { await abrir(); dizer('Atualizado.'); },
-  async sair() { await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
+  async sair() { await desligarAviso().catch(e => console.warn(e)); confereAviso = true; await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
   async aprovar(id) {
     await rpc('admin_decidir', { qual: id, aprovar: true }); const n = await avisar({ decisao: id }); await abrir();
     const falta = dados.pagamentos.some(v => v.id === id); if (!falta) avisar({ vaga: id });
@@ -153,6 +184,16 @@ const acoes = {
     if (!await perguntar('Recusar o cadastro da empresa?', 'O selo não aparece nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
     await rpc('admin_empresa', { qual: id, aceitar: false }); await abrir(); dizer('Cadastro da empresa recusado.');
   },
+  async 'ligar-aviso'() {
+    if (LOCAL) localStorage.setItem('aviso-painel-teste', 'https://teste.local/painel-' + crypto.randomUUID());
+    else {
+      if (await Notification.requestPermission() !== 'granted') return dizer('Os avisos ficaram bloqueados. Libere as notificações do Painel QuemPode nas configurações do celular.');
+      const reg = await navigator.serviceWorker.ready;
+      if (!await reg.pushManager.getSubscription()) await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) });
+    }
+    await rpc('admin_aviso', { p: await inscricao(), ligar: true }); avisoLigado = true; desenhar(); dizer('Pronto! Você vai ser avisado neste celular.');
+  },
+  async 'desligar-aviso'() { await desligarAviso(); desenhar(); dizer('Avisos desligados neste celular.'); },
   async 'parar-cobranca'() {
     if (!await perguntar('Parar de cobrar?', 'Anunciar volta a ser grátis.' + (dados.pagamentos.length ? ` ${plural(dados.pagamentos.length, 'anúncio que esperava', 'anúncios que esperavam')} pagamento vai para o ar agora.` : ''), 'Parar de cobrar')) return;
     await rpc('admin_cobranca', { ligar: false, chave_pix: '', recebedor: '' }); await abrir(); dizer('Cobrança desligada.');
