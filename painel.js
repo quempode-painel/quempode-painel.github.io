@@ -9,7 +9,7 @@ const dinheiro = v => Number(v).toLocaleString('pt-BR', { style: 'currency', cur
 const fone = t => String(t).replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
 const hora = q => new Date(q).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dia = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
-let sb, relogio;
+let sb, relogio, dados, aba = 'aprovar';
 const dizer = t => { const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { m.hidden = true; }, 6000); };
 const certo = r => { if (r.error) throw r.error; return r.data; };
 const rpc = async (nome, args) => certo(await sb.rpc(nome, args));
@@ -27,17 +27,17 @@ function perguntar(titulo, texto, botao, motivo) {
 }
 
 function telaEntrar(erro = '') {
-  $('#topo').hidden = true; document.title = 'Painel QuemPode'; navigator.clearAppBadge?.().catch(() => { });
+  $('#topo').hidden = $('#abas').hidden = true; aba = 'aprovar'; document.title = 'Painel QuemPode'; navigator.clearAppBadge?.().catch(() => { });
   tela.innerHTML = `<form id="f-entrar" class="entrar"><h1>Entrar no painel</h1><p class="fraco">Use o e-mail e a senha da sua conta de administrador do QuemPode.</p>
     <label>E-mail<input id="email" type="email" autocomplete="username" required maxlength="120"></label><label>Senha<input id="senha" type="password" autocomplete="current-password" required maxlength="72"></label>
     <label class="marcar"><input type="checkbox" id="mostrar">Mostrar senha</label><p class="erro" role="alert" ${erro ? '' : 'hidden'}>${esc(erro)}</p><button>Entrar</button>
     <p class="fraco">Esqueceu ou ainda não criou a senha? <a href="${esc(C.app)}?p=entrar" target="_blank" rel="noopener">Crie uma nova no QuemPode</a> e volte aqui.</p></form>`;
 }
 const cartao = (v, extra, botoes) => {
-  const valor = v.valor ? dinheiro(v.valor) + (v.forma === 'diaria' ? ' por dia' : '') : 'Valor a combinar';
+  const valor = v.valor ? dinheiro(v.valor) + ' ' + ({ hora: 'por hora', dia: 'por dia', servico: 'pelo serviço', mes: 'por mês' })[v.cobranca] : 'Valor a combinar';
   const junto = [v.almoco && 'com almoço', v.transporte && 'com transporte'].filter(Boolean).join(', ');
-  return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${v.forma === 'diaria' ? 'Diária' : 'Emprego'}, ${esc(v.tipo)}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
-    <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}, ${plural(v.dias, 'dia', 'dias')}. ` : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
+  return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${v.forma === 'diaria' ? 'Serviço ou diária' : 'Emprego'}. ${esc(v.tipo)}${v.servico ? ': ' + esc(v.servico) : ''}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
+    <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}. ` : v.forma === 'diaria' ? 'Data a combinar. ' : ''}${v.dias ? plural(v.dias, 'dia', 'dias') + '. ' : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
     <p class="fraco">${plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(PRECOS[v.semanas][v.urgente ? 1 : 0])}${GRATIS ? ' (grátis no lançamento)' : ''}</p>
     ${v.detalhes ? `<p class="texto">${esc(v.detalhes)}</p>` : ''}<p class="fraco">Cadastro: ${esc(v.dono_nome)}, ${esc(fone(v.whatsapp))}</p>${extra}
     <div class="acoes">${botoes}<button class="claro perigo" data-acao="bloquear" data-id="${esc(v.dono)}" data-nome="${esc(v.dono_nome)}">Bloquear pessoa</button></div></article>`;
@@ -51,25 +51,45 @@ async function abrir() {
     if (/jwt|not authenticated|permission denied/i.test(e?.message)) return telaEntrar();
     throw e;
   }
+  dados = d; desenhar();
+}
+const ABAS = { aprovar: 'Aprovar', denuncias: 'Denúncias', servicos: 'Serviços', numeros: 'Números' };
+function desenhar() {
+  const d = dados;
   const n = d.numeros, soma = f => n.aprovados.reduce((s, x) => s + f(x), 0), valor = soma(x => x.n * PRECOS[x.semanas][x.urgente ? 1 : 0]), aprovados = soma(x => x.n);
   const dado = (numero, nome, detalhe) => `<div class="dado"><b>${numero}</b><span>${nome}</span>${detalhe ? `<small>${detalhe}</small>` : ''}</div>`;
   const pendentes = d.analise.length + d.denuncias.length + d.conversas.length;
   document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
   $('#topo').hidden = false;
-  tela.innerHTML = secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
-    + secao('Anúncios denunciados', d.denuncias.map(v => cartao(v, `<p class="erro texto">Denúncia: ${esc(v.texto)}</p>`, `<button data-acao="recusar" data-id="${esc(v.id)}">Tirar do ar</button><button class="claro" data-acao="resolver" data-id="${esc(v.denuncia)}">Está tudo certo</button>`)))
-    + secao('Conversas denunciadas', d.conversas.map(c => `<article class="cartao"><h3>${esc(c.titulo)}</h3><p class="erro texto">${esc(c.quem_nome)} denunciou ${esc(c.acusado_nome)}: ${esc(c.texto)}</p><details><summary>Ler a conversa (${plural(c.copia.length, 'mensagem', 'mensagens')})</summary>${c.copia.map(m => `<p class="texto"><b>${esc(m.nome)}</b>, ${hora(m.quando)}<br>${esc(m.texto)}</p>`).join('')}</details><div class="acoes"><button data-acao="resolver-conversa" data-id="${esc(c.id)}">Está tudo certo</button><button class="claro perigo" data-acao="bloquear" data-id="${esc(c.acusado)}" data-nome="${esc(c.acusado_nome)}">Bloquear pessoa</button></div></article>`))
-    + `<section><h2>Números</h2><div class="dados">
+  const quantos = { aprovar: d.analise.length, denuncias: d.denuncias.length + d.conversas.length };
+  $('#abas').hidden = false;
+  $('#abas').innerHTML = Object.entries(ABAS).map(([k, t]) => `<button type="button" data-acao="aba" data-id="${k}" ${k === aba ? 'aria-current="page"' : ''}>${t}${quantos[k] ? ` <span class="quantos">${quantos[k]}</span>` : ''}</button>`).join('');
+  tela.innerHTML = {
+  aprovar: () => secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.'),
+  denuncias: () => secao('Anúncios denunciados', d.denuncias.map(v => cartao(v, `<p class="erro texto">Denúncia: ${esc(v.texto)}</p>`, `<button data-acao="recusar" data-id="${esc(v.id)}">Tirar do ar</button><button class="claro" data-acao="resolver" data-id="${esc(v.denuncia)}">Está tudo certo</button>`)), 'Nenhum anúncio denunciado.')
+    + secao('Conversas denunciadas', d.conversas.map(c => `<article class="cartao"><h3>${esc(c.titulo)}</h3><p class="erro texto">${esc(c.quem_nome)} denunciou ${esc(c.acusado_nome)}: ${esc(c.texto)}</p><details><summary>Ler a conversa (${plural(c.copia.length, 'mensagem', 'mensagens')})</summary>${c.copia.map(m => `<p class="texto"><b>${esc(m.nome)}</b>, ${hora(m.quando)}<br>${esc(m.texto)}</p>`).join('')}</details><div class="acoes"><button data-acao="resolver-conversa" data-id="${esc(c.id)}">Está tudo certo</button><button class="claro perigo" data-acao="bloquear" data-id="${esc(c.acusado)}" data-nome="${esc(c.acusado_nome)}">Bloquear pessoa</button></div></article>`), 'Nenhuma conversa denunciada.')
+    + secao('Pessoas bloqueadas', d.bloqueados.map(p => `<article class="cartao"><h3>${esc(p.nome)}</h3><div class="acoes"><button class="claro" data-acao="desbloquear" data-id="${esc(p.id)}">Desbloquear</button></div></article>`), 'Ninguém bloqueado.'),
+  servicos: () => `<section><h2>Adicionar serviço</h2><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
+      <label id="s-nova-l" hidden>Nome da área nova<input id="s-nova" minlength="2" maxlength="30" placeholder="Ex.: Festas e eventos"></label><label>Nome do serviço<input id="s-nome" required minlength="2" maxlength="40" autocomplete="off" placeholder="Ex.: Montador de móveis"></label><div class="acoes"><button>Adicionar</button></div></form></section>
+    <section><h2>Áreas e serviços do app</h2><p class="fraco">É o que aparece para quem anuncia e para quem procura trabalho. A opção "Outro" já existe em todas as áreas.</p>
+      <div class="grade">${d.areas.map(a => `<article class="cartao"><h3>${esc(a.area)}</h3><p class="fraco">${plural(a.servicos.length, 'serviço', 'serviços')}, ${plural(a.no_ar, 'anúncio no ar', 'anúncios no ar')}</p><ul class="servicos">${a.servicos.map(s => `<li><span>${esc(s.nome)}${s.no_ar ? ` <small>${s.no_ar} no ar</small>` : ''}</span><button class="claro" data-acao="tirar-servico" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-label="Tirar ${esc(s.nome)}">Tirar</button></li>`).join('')}</ul></article>`).join('')}</div></section>`,
+  numeros: () => `<section><h2>Números</h2><div class="dados">
       ${dado(n.pessoas, n.pessoas === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas', `${n.hoje} hoje, ${n.semana} nos últimos 7 dias`)}
       ${dado(n.instalacoes, n.instalacoes === 1 ? 'celular com o app' : 'celulares com o app', `${n.instalacoes_semana} nos últimos 7 dias`)}
       ${GRATIS ? dado(dinheiro(0), 'recebido', `Lançamento grátis. Pela tabela, seriam ${dinheiro(valor)} em ${plural(aprovados, 'anúncio aprovado', 'anúncios aprovados')}.`) : dado(dinheiro(valor), 'em anúncios aprovados', 'Soma pela tabela de preços. Não confere se o pagamento caiu.')}
       ${dado(n.no_ar, n.no_ar === 1 ? 'anúncio no ar' : 'anúncios no ar')}
       ${dado(n.candidaturas, n.candidaturas === 1 ? 'candidatura' : 'candidaturas', plural(n.conversas, 'conversa começada', 'conversas começadas'))}
       ${dado(n.avisos, n.avisos === 1 ? 'pessoa com avisos ligados' : 'pessoas com avisos ligados')}</div>
-      <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>`
-    + secao('Pessoas bloqueadas', d.bloqueados.map(p => `<article class="cartao"><h3>${esc(p.nome)}</h3><div class="acoes"><button class="claro" data-acao="desbloquear" data-id="${esc(p.id)}">Desbloquear</button></div></article>`));
+      <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>`,
+  }[aba]();
 }
 const acoes = {
+  aba(k) { aba = k; desenhar(); scrollTo(0, 0); $('#abas [aria-current]').focus({ preventScroll: true }); },
+  async 'tirar-servico'(nome, b) {
+    const area = b.dataset.area, ultimo = dados.areas.find(a => a.area === area)?.servicos.length === 1;
+    if (!await perguntar(`Tirar "${nome}"?`, (ultimo ? `É o último serviço de ${area}: a área também some do app. ` : 'Quem for anunciar não vê mais essa opção. ') + 'Os anúncios já feitos continuam iguais.', 'Tirar')) return;
+    await rpc('admin_servico', { qual_area: area, qual_nome: nome, tirar: true }); await abrir(); dizer('Serviço tirado da lista.');
+  },
   atualizar: async () => { await abrir(); dizer('Atualizado.'); },
   async sair() { await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
   async aprovar(id) { await rpc('admin_decidir', { qual: id, aprovar: true }); sb.functions?.invoke('avisar-vaga', { body: { vaga: id } }).catch(() => { }); await abrir(); dizer('Anúncio no ar.'); },
@@ -84,6 +104,16 @@ document.addEventListener('click', async e => {
   b.disabled = true; try { await acoes[b.dataset.acao](b.dataset.id, b); } catch (x) { console.warn(x); dizer(traduzir(x)); } finally { b.disabled = false; }
 });
 document.addEventListener('input', e => { if (e.target.id === 'mostrar') $('#senha').type = e.target.checked ? 'text' : 'password'; });
+document.addEventListener('change', e => { if (e.target.id !== 's-area') return; const nova = !e.target.value; $('#s-nova-l').hidden = !nova; $('#s-nova').required = nova; if (nova) $('#s-nova').focus(); });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'f-servico') return;
+  e.preventDefault(); const b = e.target.querySelector('button'); if (b.disabled) return; b.disabled = true;
+  const area = $('#s-area').value || $('#s-nova').value.trim(), nome = $('#s-nome').value.trim();
+  try {
+    await rpc('admin_servico', { qual_area: area, qual_nome: nome }); await abrir(); dizer(`"${nome}" já aparece em ${area}.`);
+    const o = [...$('#s-area').options].find(x => x.value.toLowerCase() === area.toLowerCase()); if (o) o.selected = true; $('#s-nome').focus({ preventScroll: true });
+  } catch (x) { console.warn(x); dizer(traduzir(x)); } finally { b.disabled = false; }
+});
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'f-entrar') return;
   e.preventDefault(); const b = e.target.querySelector('button'), erro = e.target.querySelector('.erro'); if (b.disabled) return; b.disabled = true; erro.hidden = true;
@@ -91,7 +121,7 @@ document.addEventListener('submit', async e => {
   catch (x) { console.warn(x); erro.textContent = traduzir(x); erro.hidden = false; } finally { b.disabled = false; }
 });
 // atualiza sozinho a cada minuto, sem atrapalhar quem está lendo ou respondendo
-const tentar = async () => { if (document.visibilityState !== 'visible' || $('#topo').hidden || $('#dlg').open || tela.querySelector('details[open]')) return; try { await abrir(); } catch (e) { console.warn(e); } };
+const tentar = async () => { if (document.visibilityState !== 'visible' || $('#topo').hidden || $('#dlg').open || document.activeElement?.closest("#f-servico") || $("#s-nome")?.value || $('#s-nova')?.value || tela.querySelector('details[open]')) return; try { await abrir(); } catch (e) { console.warn(e); } };
 setInterval(tentar, 60000); document.addEventListener('visibilitychange', tentar);
 
 try {
