@@ -3,6 +3,7 @@ const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.ho
 const $ = s => document.querySelector(s), tela = $('#tela');
 // tabela de preços: a mesma de app/app.js. A cobrança liga e desliga na aba Números.
 const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 2.5;
+const PLANOS = { basico: 'Básico', pro: 'Profissional' };
 const custo = v => v.forma === 'rapido' ? PRECO_RAPIDO : PRECOS[v.forma][v.semanas][v.urgente ? 1 : 0];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
@@ -51,9 +52,10 @@ const cartao = (v, extra, botoes) => {
     ${v.detalhes ? `<p class="texto">${esc(v.detalhes)}</p>` : ''}<p class="fraco">Cadastro: ${esc(v.dono_nome)}, ${esc(fone(v.whatsapp))}</p>${extra}
     <div class="acoes">${botoes}<button class="claro perigo" data-acao="bloquear" data-id="${esc(v.dono)}" data-nome="${esc(v.dono_nome)}">Bloquear pessoa</button></div></article>`;
 };
-const empresa = (e, botoes) => { const d = e.dados, igual = (a, b) => a ? a === b ? ' (igual ao da Receita)' : `. Na Receita: ${esc(/^\d+$/.test(a) ? fone(a) : a)}` : ' (a Receita não tem)';
-  return `<article class="cartao"><h3>${esc(e.nome)}</h3><p>${esc(d.razao)}${d.mei ? ' (MEI)' : ''}</p><p>CNPJ ${esc(e.cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5'))}, ${esc(d.situacao.toLowerCase())}. ${esc(d.atividade)}</p><p>${esc(d.endereco)}. ${esc(d.cidade)}</p>
-    <p>Telefone: ${esc(fone(e.telefone))}${igual(d.telefone, e.telefone)}</p><p>E-mail: ${esc(e.email)}${igual(d.email, e.email)}</p><p class="fraco">Cadastro feito por ${esc(e.dono_nome)}, ${esc(fone(e.whatsapp))}, ${esc(e.conta)}</p><div class="acoes">${botoes}</div></article>`; };
+const empresa = (e, botoes, extra = '') => { const d = e.dados, igual = (a, b) => a ? a === b ? ' (igual ao da Receita)' : `. Na Receita: ${esc(/^\d+$/.test(a) ? fone(a) : a)}` : ' (a Receita não tem)';
+  const l = e.plano || {};
+  return `<article class="cartao">${e.logo ? `<img class="logo" src="${esc(e.logo)}" alt="Logo de ${esc(e.nome)}">` : '<p class="erro">Sem logo</p>'}<h3>${esc(e.nome)}</h3><p class="${l.ativo ? 'bom' : 'fraco'}">${l.ativo ? `Plano ${PLANOS[l.plano]}${l.gratis ? ' (grátis)' : ''} até ${new Date(l.ate).toLocaleDateString('pt-BR')}: com selo de verificada` : l.plano ? 'Plano vencido: sem selo' : 'Sem plano: sem selo'}</p>${l.pedido && !l.avisou ? `<p class="fraco">Escolheu o plano ${PLANOS[l.pedido]} (${dinheiro(l.falta)}), mas ainda não pagou.</p>` : ''}<p>${esc(d.razao)}${d.mei ? ' (MEI)' : ''}</p><p>CNPJ ${esc(e.cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5'))}, ${esc(d.situacao.toLowerCase())}. ${esc(d.atividade)}</p><p>${esc(d.endereco)}. ${esc(d.cidade)}</p>
+    <p>Telefone: ${esc(fone(e.telefone))}${igual(d.telefone, e.telefone)}</p><p>E-mail: ${esc(e.email)}${igual(d.email, e.email)}</p><p class="fraco">Cadastro feito por ${esc(e.dono_nome)}, ${esc(fone(e.whatsapp))}, ${esc(e.conta)}</p>${extra}<div class="acoes">${botoes}</div></article>`; };
 const secao = (titulo, itens, vazio) => itens.length || vazio ? `<section><h2>${titulo}${itens.length ? ` <span class="quantos">${itens.length}</span>` : ''}</h2>${itens.length ? `<div class="grade">${itens.join('')}</div>` : `<p class="fraco">${vazio}</p>`}</section>` : '';
 async function abrir() {
   let d;
@@ -108,14 +110,16 @@ function desenhar() {
   const dado = (numero, nome, detalhe) => `<div class="dado"><b>${numero}</b><span>${nome}</span>${detalhe ? `<small>${detalhe}</small>` : ''}</div>`;
   const conferir = d.pagamentos.filter(v => v.avisou), esperando = d.pagamentos.filter(v => !v.avisou);
   const novas = d.empresas.filter(e => e.estado === 'analise'), certas = d.empresas.filter(e => e.estado === 'conferida');
-  const pendentes = novas.length + d.analise.length + conferir.length + d.denuncias.length + d.conversas.length;
+  const planos = d.empresas.filter(e => e.plano?.avisou);
+  const pendentes = planos.length + novas.length + d.analise.length + conferir.length + d.denuncias.length + d.conversas.length;
   document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
   $('#topo').hidden = false;
-  const quantos = { aprovar: d.analise.length + conferir.length + novas.length, denuncias: d.denuncias.length + d.conversas.length };
+  const quantos = { aprovar: planos.length + d.analise.length + conferir.length + novas.length, denuncias: d.denuncias.length + d.conversas.length };
   $('#abas').hidden = false;
   $('#abas').innerHTML = Object.entries(ABAS).map(([k, t]) => `<button type="button" data-acao="aba" data-id="${k}" ${k === aba ? 'aria-current="page"' : ''}>${t}${quantos[k] ? ` <span class="quantos">${quantos[k]}</span>` : ''}</button>`).join('');
   tela.innerHTML = {
   aprovar: () => caixaAvisos() + secao('Conferir pagamento', conferir.map(v => cartao(v, `<p class="bom">Disse que pagou ${dinheiro(v.falta)} em ${hora(v.avisou)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button><button class="claro" data-acao="nao-caiu" data-id="${esc(v.id)}">Não caiu</button>`)))
+    + secao('Conferir pagamento de plano', planos.map(e => empresa(e, `<button data-acao="plano-recebido" data-id="${esc(e.pessoa)}">Recebi, ativar plano</button><button class="claro" data-acao="plano-nao" data-id="${esc(e.pessoa)}">Não caiu</button>`, `<p class="bom">Disse que pagou ${dinheiro(e.plano.falta)} pelo plano ${PLANOS[e.plano.pedido]} em ${hora(e.plano.avisou)}. Código no Pix: ${esc(e.plano.codigo)}</p>`)))
     + secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
     + secao('Empresas para conferir', novas.map(e => empresa(e, `<button data-acao="empresa-ok" data-id="${esc(e.pessoa)}">Confirmar</button><button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Recusar</button>`)))
     + secao('Aceitos, esperando o Pix', esperando.map(v => cartao(v, `<p class="fraco">Falta pagar ${dinheiro(v.falta)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button>`))),
@@ -142,7 +146,7 @@ function desenhar() {
       <label>Chave Pix<input id="k-chave" required maxlength="77" autocomplete="off" value="${esc(d.cobranca.chave)}"></label><label>Nome de quem recebe, igual ao do banco<input id="k-nome" required minlength="3" maxlength="25" autocomplete="off" value="${esc(d.cobranca.nome)}"></label>
       <p class="fraco">A chave e o nome aparecem para quem for pagar. A chave aleatória não mostra seu CPF nem seu telefone.</p>
       <div class="acoes"><button>${d.cobranca.ligada ? 'Salvar' : 'Começar a cobrar'}</button>${d.cobranca.ligada ? '<button type="button" class="claro" data-acao="parar-cobranca">Parar de cobrar</button>' : ''}</div></form></section>`
-    + secao('Empresas conferidas', certas.map(e => empresa(e, `<button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Tirar o selo</button>`))),
+    + secao('Empresas conferidas', certas.map(e => empresa(e, `<button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Cancelar aprovação</button>`))),
   }[aba]();
 }
 const acoes = {
@@ -176,12 +180,20 @@ const acoes = {
     if (!await perguntar('O Pix não caiu?', 'A pessoa recebe de novo o pedido de pagamento, e o anúncio continua fora do ar.', 'Pedir de novo')) return;
     await rpc('admin_pagamento', { qual: id, recebido: false }); await avisar({ decisao: id }); await abrir(); dizer('Pedimos o pagamento de novo.');
   },
+  async 'plano-recebido'(id) {
+    const e = dados.empresas.find(x => x.pessoa === id), l = e.plano; if (!await perguntar(`Recebeu ${dinheiro(l.falta)}?`, `Confira no extrato do seu banco antes. Código no Pix: ${l.codigo}. O plano ${PLANOS[l.pedido]} de ${e.nome} vale 30 dias a partir de agora.`, 'Sim, recebi')) return;
+    await rpc('admin_plano', { qual: id, recebido: true }); await abrir(); dizer('Pagamento confirmado. Plano ativado.');
+  },
+  async 'plano-nao'(id) {
+    if (!await perguntar('O Pix não caiu?', 'A empresa vê de novo o pedido de pagamento quando abrir o app.', 'Pedir de novo')) return;
+    await rpc('admin_plano', { qual: id, recebido: false }); await abrir(); dizer('Pedimos o pagamento de novo.');
+  },
   async 'empresa-ok'(id) {
-    if (!await perguntar('Confirmar a empresa?', 'O CNPJ existe, mas qualquer pessoa pode digitar o CNPJ de outra. Na dúvida, ligue para o telefone da Receita antes. Os anúncios dela ganham o selo "Empresa conferida".', 'Confirmar')) return;
+    if (!await perguntar('Confirmar a empresa?', 'O CNPJ existe, mas qualquer pessoa pode digitar o CNPJ de outra. Na dúvida, ligue para o telefone da Receita antes. Confira também se a logo é mesmo dela. A logo aparece nos anúncios; o selo de verificada, só com plano mensal.', 'Confirmar')) return;
     await rpc('admin_empresa', { qual: id, aceitar: true }); await abrir(); dizer('Empresa confirmada.');
   },
   async 'empresa-nao'(id) {
-    if (!await perguntar('Recusar o cadastro da empresa?', 'O selo não aparece nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
+    if (!await perguntar('Recusar o cadastro da empresa?', 'A logo e o selo não aparecem nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
     await rpc('admin_empresa', { qual: id, aceitar: false }); await abrir(); dizer('Cadastro da empresa recusado.');
   },
   async 'ligar-aviso'() {

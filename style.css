@@ -29,3 +29,4 @@ dialog{border:0;border-radius:10px;background:var(--card);color:var(--ink);paddi
 .tipos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}.tipos button{min-height:48px;padding:6px;background:var(--card,transparent);color:inherit;border:1px solid var(--line)}.tipos button[aria-pressed=true]{background:#0b1f5e;border-color:#8ea2ea;color:#fff}
 .conta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}.conta button{flex:none;min-height:44px;padding:6px 12px;font-size:16px}
 .convite{border-left:5px solid var(--sun)}
+.logo{width:88px;height:88px;border-radius:12px;object-fit:contain;background:#fff;border:1px solid var(--line)}
