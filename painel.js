@@ -1,8 +1,8 @@
 // Painel QuemPode: app separado, só para o responsável. O banco confere se a conta é de administrador em cada pedido.
 const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = s => document.querySelector(s), tela = $('#tela');
-// tabela de preços: a mesma de app/app.js. GRATIS = true enquanto durar o lançamento.
-const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 1, GRATIS = true;
+// tabela de preços: a mesma de app/app.js. A cobrança liga e desliga na aba Números.
+const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 1;
 const custo = v => v.forma === 'rapido' ? PRECO_RAPIDO : PRECOS[v.forma][v.semanas][v.urgente ? 1 : 0];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
@@ -10,7 +10,7 @@ const dinheiro = v => Number(v).toLocaleString('pt-BR', { style: 'currency', cur
 const fone = t => String(t).replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
 const hora = q => new Date(q).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dia = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
-let sb, relogio, dados, aba = 'aprovar';
+let sb, relogio, dados, aba = 'aprovar', tipoVisto = 'rapido';
 const dizer = t => { const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { m.hidden = true; }, 6000); };
 const certo = r => { if (r.error) throw r.error; return r.data; };
 const rpc = async (nome, args) => certo(await sb.rpc(nome, args));
@@ -47,10 +47,13 @@ const cartao = (v, extra, botoes) => {
   const junto = [v.almoco && 'com almoço', v.transporte && 'com transporte'].filter(Boolean).join(', ');
   return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${{ rapido: 'Serviço rápido', diaria: 'Diária', emprego: 'Emprego' }[v.forma]}. ${esc(v.tipo)}${v.servico ? ': ' + esc(v.servico) : ''}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
     <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}. ` : v.forma === 'diaria' ? 'Data a combinar. ' : ''}${v.horario ? 'Horário: ' + esc(v.horario) + '. ' : ''}${v.dias ? plural(v.dias, 'dia', 'dias') + '. ' : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
-    <p class="fraco">${v.forma === 'rapido' ? '3 dias' : plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(custo(v))}${GRATIS ? ' (grátis no lançamento)' : ''}</p>
+    <p class="fraco">${v.forma === 'rapido' ? '3 dias' : plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(custo(v))}${dados.cobranca.ligada ? '' : ' (grátis no lançamento)'}</p>
     ${v.detalhes ? `<p class="texto">${esc(v.detalhes)}</p>` : ''}<p class="fraco">Cadastro: ${esc(v.dono_nome)}, ${esc(fone(v.whatsapp))}</p>${extra}
     <div class="acoes">${botoes}<button class="claro perigo" data-acao="bloquear" data-id="${esc(v.dono)}" data-nome="${esc(v.dono_nome)}">Bloquear pessoa</button></div></article>`;
 };
+const empresa = (e, botoes) => { const d = e.dados, igual = (a, b) => a ? a === b ? ' (igual ao da Receita)' : `. Na Receita: ${esc(/^\d+$/.test(a) ? fone(a) : a)}` : ' (a Receita não tem)';
+  return `<article class="cartao"><h3>${esc(e.nome)}</h3><p>${esc(d.razao)}${d.mei ? ' (MEI)' : ''}</p><p>CNPJ ${esc(e.cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5'))}, ${esc(d.situacao.toLowerCase())}. ${esc(d.atividade)}</p><p>${esc(d.endereco)}. ${esc(d.cidade)}</p>
+    <p>Telefone: ${esc(fone(e.telefone))}${igual(d.telefone, e.telefone)}</p><p>E-mail: ${esc(e.email)}${igual(d.email, e.email)}</p><p class="fraco">Cadastro feito por ${esc(e.dono_nome)}, ${esc(fone(e.whatsapp))}, ${esc(e.conta)}</p><div class="acoes">${botoes}</div></article>`; };
 const secao = (titulo, itens, vazio) => itens.length || vazio ? `<section><h2>${titulo}${itens.length ? ` <span class="quantos">${itens.length}</span>` : ''}</h2>${itens.length ? `<div class="grade">${itens.join('')}</div>` : `<p class="fraco">${vazio}</p>`}</section>` : '';
 async function abrir() {
   let d;
@@ -62,60 +65,102 @@ async function abrir() {
   }
   dados = d; desenhar();
 }
-const contaRapidos = a => { const n = a.servicos.filter(s => s.rapido).length; return n ? `⚡ ${n} de ${a.servicos.length} em Serviço rápido` : '⚡ A área não aparece em Serviço rápido'; };
+const CHAVES = { aleatoria: 'Chave aleatória', celular: 'Celular', email: 'E-mail', documento: 'CPF ou CNPJ' };
+const tipoDaChave = c => /@/.test(c) ? 'email' : /^\+/.test(c) ? 'celular' : /^\d+$/.test(c) ? 'documento' : 'aleatoria';
+const limparChave = (t, c) => t === 'celular' ? '+55' + c.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') : t === 'documento' ? c.replace(/\D/g, '') : c.trim().toLowerCase();
+const avisar = async body => { try { return (await sb.functions.invoke('avisar-vaga', { body })).data?.enviados || 0; } catch (e) { console.warn(e); return 0; } };
+const TIPOS = { rapido: ['Rápido', 'Serviço rápido'], diaria: ['Diária', 'Diária'], emprego: ['Emprego', 'Emprego (carteira assinada)'] };
+const contaTipo = a => { const n = a.servicos.filter(s => s[tipoVisto]).length; return n ? `${n} de ${a.servicos.length} aparecem` : 'A área toda está escondida'; };
 const ABAS = { aprovar: 'Aprovar', denuncias: 'Denúncias', servicos: 'Serviços', numeros: 'Números' };
 function desenhar() {
   const d = dados;
   const n = d.numeros, soma = f => n.aprovados.reduce((s, x) => s + f(x), 0), valor = soma(x => x.n * custo(x)), aprovados = soma(x => x.n);
   const dado = (numero, nome, detalhe) => `<div class="dado"><b>${numero}</b><span>${nome}</span>${detalhe ? `<small>${detalhe}</small>` : ''}</div>`;
-  const pendentes = d.analise.length + d.denuncias.length + d.conversas.length;
+  const conferir = d.pagamentos.filter(v => v.avisou), esperando = d.pagamentos.filter(v => !v.avisou);
+  const novas = d.empresas.filter(e => e.estado === 'analise'), certas = d.empresas.filter(e => e.estado === 'conferida');
+  const pendentes = novas.length + d.analise.length + conferir.length + d.denuncias.length + d.conversas.length;
   document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
   $('#topo').hidden = false;
-  const quantos = { aprovar: d.analise.length, denuncias: d.denuncias.length + d.conversas.length };
+  const quantos = { aprovar: d.analise.length + conferir.length + novas.length, denuncias: d.denuncias.length + d.conversas.length };
   $('#abas').hidden = false;
   $('#abas').innerHTML = Object.entries(ABAS).map(([k, t]) => `<button type="button" data-acao="aba" data-id="${k}" ${k === aba ? 'aria-current="page"' : ''}>${t}${quantos[k] ? ` <span class="quantos">${quantos[k]}</span>` : ''}</button>`).join('');
   tela.innerHTML = {
-  aprovar: () => secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.'),
+  aprovar: () => secao('Conferir pagamento', conferir.map(v => cartao(v, `<p class="bom">Disse que pagou ${dinheiro(v.falta)} em ${hora(v.avisou)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button><button class="claro" data-acao="nao-caiu" data-id="${esc(v.id)}">Não caiu</button>`)))
+    + secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
+    + secao('Empresas para conferir', novas.map(e => empresa(e, `<button data-acao="empresa-ok" data-id="${esc(e.pessoa)}">Confirmar</button><button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Recusar</button>`)))
+    + secao('Aceitos, esperando o Pix', esperando.map(v => cartao(v, `<p class="fraco">Falta pagar ${dinheiro(v.falta)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button>`))),
   denuncias: () => secao('Anúncios denunciados', d.denuncias.map(v => cartao(v, `<p class="erro texto">Denúncia: ${esc(v.texto)}</p>`, `<button data-acao="recusar" data-id="${esc(v.id)}">Tirar do ar</button><button class="claro" data-acao="resolver" data-id="${esc(v.denuncia)}">Está tudo certo</button>`)), 'Nenhum anúncio denunciado.')
     + secao('Conversas denunciadas', d.conversas.map(c => `<article class="cartao"><h3>${esc(c.titulo)}</h3><p class="erro texto">${esc(c.quem_nome)} denunciou ${esc(c.acusado_nome)}: ${esc(c.texto)}</p><details><summary>Ler a conversa (${plural(c.copia.length, 'mensagem', 'mensagens')})</summary>${c.copia.map(m => `<p class="texto"><b>${esc(m.nome)}</b>, ${hora(m.quando)}<br>${esc(m.texto)}</p>`).join('')}</details><div class="acoes"><button data-acao="resolver-conversa" data-id="${esc(c.id)}">Está tudo certo</button><button class="claro perigo" data-acao="bloquear" data-id="${esc(c.acusado)}" data-nome="${esc(c.acusado_nome)}">Bloquear pessoa</button></div></article>`), 'Nenhuma conversa denunciada.')
     + secao('Pessoas bloqueadas', d.bloqueados.map(p => `<article class="cartao"><h3>${esc(p.nome)}</h3><div class="acoes"><button class="claro" data-acao="desbloquear" data-id="${esc(p.id)}">Desbloquear</button></div></article>`), 'Ninguém bloqueado.'),
-  servicos: () => `<section><h2>Adicionar serviço</h2><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
+  servicos: () => `<section><h2>Adicionar serviço</h2><p class="fraco">O serviço novo entra nos três tipos. Depois, esconda onde não quiser.</p><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
       <label id="s-nova-l" hidden>Nome da área nova<input id="s-nova" minlength="2" maxlength="30" placeholder="Ex.: Festas e eventos"></label><label>Nome do serviço<input id="s-nome" required minlength="2" maxlength="40" autocomplete="off" placeholder="Ex.: Montador de móveis"></label><div class="acoes"><button>Adicionar</button></div></form></section>
-    <section><h2>Áreas e serviços do app</h2><p class="fraco">É o que aparece para quem anuncia e para quem procura trabalho. A opção "Outro" já existe em todas as áreas.</p>
-      <p class="fraco">Toque em <b>⚡ Rápido</b> para escolher o que aparece em Serviço rápido. Azul aparece, branco não aparece. Em Diária e Emprego, continua tudo.</p>
-      <div class="grade">${d.areas.map(a => `<article class="cartao"><h3>${esc(a.area)}</h3><p class="fraco">${plural(a.servicos.length, 'serviço', 'serviços')}, ${plural(a.no_ar, 'anúncio no ar', 'anúncios no ar')}</p><div class="rapidos"><span>${contaRapidos(a)}</span><button class="claro" data-acao="area-rapida" data-id="${esc(a.area)}">${a.servicos.some(s => s.rapido) ? 'Desligar todos' : 'Ligar todos'}</button></div><ul class="servicos">${a.servicos.map(s => `<li><span>${esc(s.nome)}${s.no_ar ? ` <small>${s.no_ar} no ar</small>` : ''}</span><button class="claro raio" data-acao="rapido" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-pressed="${!!s.rapido}" aria-label="${esc(s.nome)} em Serviço rápido">⚡ Rápido</button><button class="claro" data-acao="tirar-servico" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-label="Tirar ${esc(s.nome)}">Tirar</button></li>`).join('')}</ul></article>`).join('')}</div></section>`,
+    <section><h2>O que aparece em cada tipo</h2>
+      <div class="tipos" role="group" aria-label="Tipo de anúncio">${Object.entries(TIPOS).map(([k, t]) => `<button type="button" data-acao="tipo" data-id="${k}" aria-pressed="${k === tipoVisto}">${t[0]}</button>`).join('')}</div>
+      <p class="fraco">Escolha o que aparece em <b>${TIPOS[tipoVisto][1]}</b>. Toque no botão para mostrar ou esconder. ${tipoVisto === 'rapido' ? 'Aqui não existe a opção "Outro".' : 'A opção "Outro" aparece enquanto a área tiver algum serviço à mostra.'}</p>
+      <div class="grade">${d.areas.map(a => `<article class="cartao"><h3>${esc(a.area)}</h3><div class="conta"><span>${contaTipo(a)}</span><button class="claro" data-acao="area-tipo" data-id="${esc(a.area)}">${a.servicos.some(s => s[tipoVisto]) ? 'Esconder todos' : 'Mostrar todos'}</button></div><ul class="servicos">${a.servicos.map(s => `<li><span>${esc(s.nome)}${s.no_ar ? ` <small>${s.no_ar} no ar</small>` : ''}</span><button class="claro chave" data-acao="servico-tipo" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-pressed="${!!s[tipoVisto]}" aria-label="Mostrar ${esc(s.nome)} em ${TIPOS[tipoVisto][1]}">${s[tipoVisto] ? 'Aparece' : 'Escondido'}</button><button class="claro excluir" data-acao="tirar-servico" data-id="${esc(s.nome)}" data-area="${esc(a.area)}" aria-label="Excluir ${esc(s.nome)}">Excluir</button></li>`).join('')}</ul></article>`).join('')}</div></section>`,
   numeros: () => `<section><h2>Números</h2><div class="dados">
       ${dado(n.pessoas, n.pessoas === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas', `${n.hoje} hoje, ${n.semana} nos últimos 7 dias`)}
       ${dado(n.instalacoes, n.instalacoes === 1 ? 'celular com o app' : 'celulares com o app', `${n.instalacoes_semana} nos últimos 7 dias`)}
-      ${GRATIS ? dado(dinheiro(0), 'recebido', `Lançamento grátis. Pela tabela, seriam ${dinheiro(valor)} em ${plural(aprovados, 'anúncio aprovado', 'anúncios aprovados')}.`) : dado(dinheiro(valor), 'em anúncios aprovados', 'Soma pela tabela de preços. Não confere se o pagamento caiu.')}
+      ${dado(dinheiro(n.recebido), 'recebido', d.cobranca.ligada ? `${plural(n.pagos, 'pagamento confirmado', 'pagamentos confirmados')} por você` : `Lançamento grátis. Pela tabela, seriam ${dinheiro(valor)} em ${plural(aprovados, 'anúncio aprovado', 'anúncios aprovados')}.`)}
       ${dado(n.no_ar, n.no_ar === 1 ? 'anúncio no ar' : 'anúncios no ar')}
       ${dado(n.candidaturas, n.candidaturas === 1 ? 'candidatura' : 'candidaturas', plural(n.conversas, 'conversa começada', 'conversas começadas'))}
       ${dado(n.avisos, n.avisos === 1 ? 'pessoa com avisos ligados' : 'pessoas com avisos ligados')}</div>
-      <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>`,
+      <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>
+    <section><h2>Cobrança dos anúncios</h2><form id="f-cobranca" class="cartao"><p class="${d.cobranca.ligada ? 'bom' : 'fraco'}">${d.cobranca.ligada ? 'Ligada: o anúncio aceito só vai ao ar depois que você confirmar o Pix.' : 'Desligada: anunciar é grátis, e o anúncio aceito vai direto ao ar.'}</p>
+      <label>Tipo da chave Pix<select id="k-tipo">${Object.entries(CHAVES).map(([k, t]) => `<option value="${k}" ${k === tipoDaChave(d.cobranca.chave) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label>Chave Pix<input id="k-chave" required maxlength="77" autocomplete="off" value="${esc(d.cobranca.chave)}"></label><label>Nome de quem recebe, igual ao do banco<input id="k-nome" required minlength="3" maxlength="25" autocomplete="off" value="${esc(d.cobranca.nome)}"></label>
+      <p class="fraco">A chave e o nome aparecem para quem for pagar. A chave aleatória não mostra seu CPF nem seu telefone.</p>
+      <div class="acoes"><button>${d.cobranca.ligada ? 'Salvar' : 'Começar a cobrar'}</button>${d.cobranca.ligada ? '<button type="button" class="claro" data-acao="parar-cobranca">Parar de cobrar</button>' : ''}</div></form></section>`
+    + secao('Empresas conferidas', certas.map(e => empresa(e, `<button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Tirar o selo</button>`))),
   }[aba]();
 }
 const acoes = {
   aba(k) { aba = k; desenhar(); scrollTo(0, 0); $('#abas [aria-current]').focus({ preventScroll: true }); },
-  async rapido(nome, b) { // muda só este cartão, para a tela não pular
-    const a = dados.areas.find(x => x.area === b.dataset.area), s = a.servicos.find(x => x.nome === nome), ligar = !s.rapido;
-    await rpc('admin_servico_rapido', { qual_area: a.area, qual_nome: nome, ligar }); s.rapido = ligar; pintarRapidos(b.closest('article'), a);
+  tipo(k) { const y = scrollY; tipoVisto = k; desenhar(); scrollTo(0, y); $('.tipos [aria-pressed=true]').focus({ preventScroll: true }); },
+  async 'servico-tipo'(nome, b) { // muda só este cartão, para a tela não pular
+    const a = dados.areas.find(x => x.area === b.dataset.area), s = a.servicos.find(x => x.nome === nome), t = tipoVisto, ligar = !s[t];
+    await rpc('admin_servico_tipo', { qual_area: a.area, qual_nome: nome, qual_tipo: t, ligar }); s[t] = ligar; pintarTipo(b.closest('article'), a);
   },
-  async 'area-rapida'(area, b) {
-    const a = dados.areas.find(x => x.area === area), ligar = !a.servicos.some(s => s.rapido);
-    await rpc('admin_servico_rapido', { qual_area: area, qual_nome: null, ligar }); a.servicos.forEach(s => { s.rapido = ligar; }); pintarRapidos(b.closest('article'), a);
+  async 'area-tipo'(area, b) {
+    const a = dados.areas.find(x => x.area === area), t = tipoVisto, ligar = !a.servicos.some(s => s[t]);
+    await rpc('admin_servico_tipo', { qual_area: area, qual_nome: null, qual_tipo: t, ligar }); a.servicos.forEach(s => { s[t] = ligar; }); pintarTipo(b.closest('article'), a);
   },
   async 'tirar-servico'(nome, b) {
     const area = b.dataset.area, ultimo = dados.areas.find(a => a.area === area)?.servicos.length === 1;
-    if (!await perguntar(`Tirar "${nome}"?`, (ultimo ? `É o último serviço de ${area}: a área também some do app. ` : 'Quem for anunciar não vê mais essa opção. ') + 'Os anúncios já feitos continuam iguais.', 'Tirar')) return;
-    await rpc('admin_servico', { qual_area: area, qual_nome: nome, tirar: true }); await abrir(); dizer('Serviço tirado da lista.');
+    if (!await perguntar(`Excluir "${nome}"?`, (ultimo ? `É o último serviço de ${area}: a área também some do app. ` : 'Some dos três tipos: Rápido, Diária e Emprego. ') + 'Os anúncios já feitos continuam iguais.', 'Excluir')) return;
+    await rpc('admin_servico', { qual_area: area, qual_nome: nome, tirar: true }); await abrir(); dizer('Serviço excluído da lista.');
   },
   atualizar: async () => { await abrir(); dizer('Atualizado.'); },
   async sair() { await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
-  async aprovar(id) { await rpc('admin_decidir', { qual: id, aprovar: true }); sb.functions?.invoke('avisar-vaga', { body: { vaga: id } }).catch(() => { }); await abrir(); dizer('Anúncio no ar.'); },
+  async aprovar(id) {
+    await rpc('admin_decidir', { qual: id, aprovar: true }); const n = await avisar({ decisao: id }); await abrir();
+    const falta = dados.pagamentos.some(v => v.id === id); if (!falta) avisar({ vaga: id });
+    dizer((falta ? 'Anúncio aceito. Ele vai ao ar depois do pagamento.' : 'Anúncio no ar.') + (n ? ' A pessoa recebeu o aviso no celular.' : ' O aviso não chegou no celular, mas a pessoa vê em "Meus".'));
+  },
+  async recebido(id) {
+    const v = dados.pagamentos.find(x => x.id === id); if (!await perguntar(`Recebeu ${dinheiro(v.falta)}?`, `Confira no extrato do seu banco antes. Código no Pix: ${v.codigo}. O anúncio vai ao ar agora.`, 'Sim, recebi')) return;
+    await rpc('admin_pagamento', { qual: id, recebido: true }); await avisar({ decisao: id }); avisar({ vaga: id }); await abrir(); dizer('Pagamento confirmado. Anúncio no ar.');
+  },
+  async 'nao-caiu'(id) {
+    if (!await perguntar('O Pix não caiu?', 'A pessoa recebe de novo o pedido de pagamento, e o anúncio continua fora do ar.', 'Pedir de novo')) return;
+    await rpc('admin_pagamento', { qual: id, recebido: false }); await avisar({ decisao: id }); await abrir(); dizer('Pedimos o pagamento de novo.');
+  },
+  async 'empresa-ok'(id) {
+    if (!await perguntar('Confirmar a empresa?', 'O CNPJ existe, mas qualquer pessoa pode digitar o CNPJ de outra. Na dúvida, ligue para o telefone da Receita antes. Os anúncios dela ganham o selo "Empresa conferida".', 'Confirmar')) return;
+    await rpc('admin_empresa', { qual: id, aceitar: true }); await abrir(); dizer('Empresa confirmada.');
+  },
+  async 'empresa-nao'(id) {
+    if (!await perguntar('Recusar o cadastro da empresa?', 'O selo não aparece nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
+    await rpc('admin_empresa', { qual: id, aceitar: false }); await abrir(); dizer('Cadastro da empresa recusado.');
+  },
+  async 'parar-cobranca'() {
+    if (!await perguntar('Parar de cobrar?', 'Anunciar volta a ser grátis.' + (dados.pagamentos.length ? ` ${plural(dados.pagamentos.length, 'anúncio que esperava', 'anúncios que esperavam')} pagamento vai para o ar agora.` : ''), 'Parar de cobrar')) return;
+    await rpc('admin_cobranca', { ligar: false, chave_pix: '', recebedor: '' }); await abrir(); dizer('Cobrança desligada.');
+  },
   async recusar(id) {
     const r = await perguntar('Por que recusar?', 'A pessoa recebe o motivo no app e pode corrigir. Toque em um motivo pronto ou escreva o seu.', 'Recusar e avisar', true); if (!r) return;
     await rpc('admin_decidir', { qual: id, aprovar: false, texto: r.texto });
-    let n = 0; try { n = (await sb.functions.invoke('avisar-vaga', { body: { recusa: id } })).data?.enviados || 0; } catch (e) { console.warn(e); }
+    const n = await avisar({ decisao: id });
     await abrir(); dizer(n ? 'Anúncio recusado. A pessoa recebeu o aviso no celular.' : 'Anúncio recusado. O aviso não chegou no celular, mas a pessoa vê o motivo em "Meus" quando abrir o app.');
   },
   motivo(i) { const c = $('#dlg-c'), t = MOTIVOS[i][1]; if (!c.value.includes(t)) c.value = (c.value.trim() + ' ' + t).trim().slice(0, 300); },
@@ -125,9 +170,9 @@ const acoes = {
   async bloquear(id, b) { if (!await perguntar(`Bloquear ${b.dataset.nome}?`, 'Os anúncios somem do app e a pessoa não consegue mais usar a conta.', 'Bloquear')) return; await rpc('admin_bloquear', { pessoa: id, bloquear: true }); await abrir(); dizer('Pessoa bloqueada.'); },
   async desbloquear(id) { await rpc('admin_bloquear', { pessoa: id, bloquear: false }); await abrir(); dizer('Pessoa desbloqueada.'); },
 };
-function pintarRapidos(c, a) {
-  c.querySelector('.rapidos span').textContent = contaRapidos(a); c.querySelector('[data-acao=area-rapida]').textContent = a.servicos.some(s => s.rapido) ? 'Desligar todos' : 'Ligar todos';
-  c.querySelectorAll('.raio').forEach(b => b.setAttribute('aria-pressed', a.servicos.find(s => s.nome === b.dataset.id).rapido));
+function pintarTipo(c, a) {
+  c.querySelector('.conta span').textContent = contaTipo(a); c.querySelector('[data-acao=area-tipo]').textContent = a.servicos.some(s => s[tipoVisto]) ? 'Esconder todos' : 'Mostrar todos';
+  c.querySelectorAll('.chave').forEach(b => { const x = !!a.servicos.find(s => s.nome === b.dataset.id)[tipoVisto]; b.setAttribute('aria-pressed', x); b.textContent = x ? 'Aparece' : 'Escondido'; });
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
@@ -145,13 +190,20 @@ document.addEventListener('submit', async e => {
   } catch (x) { console.warn(x); dizer(traduzir(x)); } finally { b.disabled = false; }
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id !== 'f-cobranca') return;
+  e.preventDefault(); const chave = limparChave($('#k-tipo').value, $('#k-chave').value), nome = $('#k-nome').value.trim(), nova = !dados.cobranca.ligada;
+  if (!await perguntar(nova ? 'Começar a cobrar?' : 'Salvar a chave Pix?', `Os pagamentos vão para ${nome}, chave ${chave}. Confira com calma: se estiver errada, o dinheiro vai para outra pessoa.`, nova ? 'Começar a cobrar' : 'Salvar')) return;
+  try { await rpc('admin_cobranca', { ligar: true, chave_pix: chave, recebedor: nome }); await abrir(); dizer(nova ? 'Cobrança ligada. Os próximos anúncios aceitos pedem o Pix.' : 'Chave Pix salva.'); } catch (x) { console.warn(x); dizer(traduzir(x)); }
+});
+document.addEventListener('input', e => { const f = e.target.closest('#f-cobranca'); if (f) f.dataset.mexeu = 1; });
+document.addEventListener('submit', async e => {
   if (e.target.id !== 'f-entrar') return;
   e.preventDefault(); const b = e.target.querySelector('button'), erro = e.target.querySelector('.erro'); if (b.disabled) return; b.disabled = true; erro.hidden = true;
   try { certo(await sb.auth.signInWithPassword({ email: $('#email').value.trim().toLowerCase(), password: $('#senha').value })); await abrir(); }
   catch (x) { console.warn(x); erro.textContent = traduzir(x); erro.hidden = false; } finally { b.disabled = false; }
 });
 // atualiza sozinho a cada minuto, sem atrapalhar quem está lendo ou respondendo
-const tentar = async () => { if (document.visibilityState !== 'visible' || $('#topo').hidden || $('#dlg').open || document.activeElement?.closest("#f-servico") || $("#s-nome")?.value || $('#s-nova')?.value || tela.querySelector('details[open]')) return; try { await abrir(); } catch (e) { console.warn(e); } };
+const tentar = async () => { if (document.visibilityState !== 'visible' || $('#topo').hidden || $('#dlg').open || $('#f-cobranca')?.dataset.mexeu || document.activeElement?.closest("#f-servico") || $("#s-nome")?.value || $('#s-nova')?.value || tela.querySelector('details[open]')) return; try { await abrir(); } catch (e) { console.warn(e); } };
 setInterval(tentar, 60000); document.addEventListener('visibilitychange', tentar);
 
 try {

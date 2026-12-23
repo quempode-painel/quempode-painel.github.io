@@ -25,5 +25,6 @@ dialog{border:0;border-radius:10px;background:var(--card);color:var(--ink);paddi
 @media(max-width:480px){nav{padding:0;scrollbar-width:none}nav button{flex:1 0 auto;padding:12px 7px;gap:4px;font-size:16px}nav .quantos{min-width:22px;padding:0 6px;font-size:14px;line-height:22px}}
 .motivos{display:flex;flex-wrap:wrap;gap:8px}.motivos button{min-height:44px;padding:8px 14px;border-radius:22px;font-size:16px}
 .servicos li>span{flex:1;min-width:0}.servicos li{gap:8px}.servicos button{padding:6px 12px;font-size:16px}
-.raio{border-radius:22px;opacity:.75}.raio[aria-pressed=true]{background:#0b1f5e;border-color:#8ea2ea;color:#fff;opacity:1}
-.rapidos{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}.rapidos button{flex:none;min-height:44px;padding:6px 12px;font-size:16px}
+.servicos .chave{border-radius:22px;min-width:108px;color:var(--soft)}.servicos .chave[aria-pressed=true]{background:#0b1f5e;border-color:#8ea2ea;color:#fff}
+.tipos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}.tipos button{min-height:48px;padding:6px;background:var(--card,transparent);color:inherit;border:1px solid var(--line)}.tipos button[aria-pressed=true]{background:#0b1f5e;border-color:#8ea2ea;color:#fff}
+.conta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600}.conta button{flex:none;min-height:44px;padding:6px 12px;font-size:16px}
