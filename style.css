@@ -23,3 +23,4 @@ summary{cursor:pointer;padding:8px 0;font-weight:600}
 dialog{border:0;border-radius:10px;background:var(--card);color:var(--ink);padding:22px;width:min(440px,calc(100vw - 32px))}dialog::backdrop{background:#000a}dialog form{display:grid;gap:14px}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;margin:auto;max-width:520px;background:#10183a;color:#fff;border:1px solid #fff;border-radius:8px;padding:14px 18px;z-index:5}
 @media(max-width:480px){nav{padding:0;scrollbar-width:none}nav button{flex:1 0 auto;padding:12px 7px;gap:4px;font-size:16px}nav .quantos{min-width:22px;padding:0 6px;font-size:14px;line-height:22px}}
+.motivos{display:flex;flex-wrap:wrap;gap:8px}.motivos button{min-height:44px;padding:8px 14px;border-radius:22px;font-size:16px}

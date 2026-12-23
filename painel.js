@@ -21,9 +21,17 @@ function traduzir(e) {
   if (/fetch|network|load failed/i.test(t)) return 'Sem conexão com a internet. Tente de novo.';
   return e?.code === 'P0001' ? t : 'Não deu certo agora. Tente de novo em alguns instantes.';
 }
+// motivos prontos de recusa: um toque escreve no campo, e dá para completar
+const MOTIVOS = [
+  ['Tipo errado', 'O tipo de anúncio não combina com a descrição. Contratação por mês é em Emprego; trabalho por dia é em Diária; um conserto ou ajuda é em Serviço rápido.'],
+  ['Área errada', 'A área ou o serviço escolhido não combina com a descrição.'],
+  ['Valor errado', 'O valor não combina com o que foi pedido. Confira e corrija.'],
+  ['Falta explicar', 'Explique melhor o que precisa ser feito.'],
+  ['Tem contato', 'Tire telefone, e-mail, rede social ou endereço completo do texto.'],
+  ['Contra as regras', 'O anúncio não segue as regras de uso do QuemPode.']];
 function perguntar(titulo, texto, botao, motivo) {
   const d = $('#dlg'); $('#dlg-t').textContent = titulo; $('#dlg-p').textContent = texto; $('#dlg-ok').textContent = botao;
-  $('#dlg-l').hidden = !motivo; $('#dlg-c').value = ''; $('#dlg-c').required = !!motivo; d.returnValue = ''; d.showModal();
+  $('#dlg-l').hidden = $('#dlg-m').hidden = !motivo; $('#dlg-m').innerHTML = MOTIVOS.map(([n], i) => `<button type="button" class="claro" data-acao="motivo" data-id="${i}">${n}</button>`).join(''); $('#dlg-c').value = ''; $('#dlg-c').required = !!motivo; d.returnValue = ''; d.showModal();
   return new Promise(r => d.addEventListener('close', () => r(d.returnValue === 'ok' ? { texto: $('#dlg-c').value.trim() } : null), { once: true }));
 }
 
@@ -94,7 +102,14 @@ const acoes = {
   atualizar: async () => { await abrir(); dizer('Atualizado.'); },
   async sair() { await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
   async aprovar(id) { await rpc('admin_decidir', { qual: id, aprovar: true }); sb.functions?.invoke('avisar-vaga', { body: { vaga: id } }).catch(() => { }); await abrir(); dizer('Anúncio no ar.'); },
-  async recusar(id) { const r = await perguntar('Recusar ou tirar do ar', 'A pessoa vai ver o motivo e pode corrigir.', 'Confirmar', true); if (r) { await rpc('admin_decidir', { qual: id, aprovar: false, texto: r.texto }); await abrir(); dizer('Anúncio recusado.'); } },
+  async recusar(id) {
+    const r = await perguntar('Por que recusar?', 'A pessoa recebe o motivo no app e pode corrigir. Toque em um motivo pronto ou escreva o seu.', 'Recusar e avisar', true); if (!r) return;
+    await rpc('admin_decidir', { qual: id, aprovar: false, texto: r.texto });
+    let n = 0; try { n = (await sb.functions.invoke('avisar-vaga', { body: { recusa: id } })).data?.enviados || 0; } catch (e) { console.warn(e); }
+    await abrir(); dizer(n ? 'Anúncio recusado. A pessoa recebeu o aviso no celular.' : 'Anúncio recusado. O aviso não chegou no celular, mas a pessoa vê o motivo em "Meus" quando abrir o app.');
+  },
+  motivo(i) { const c = $('#dlg-c'), t = MOTIVOS[i][1]; if (!c.value.includes(t)) c.value = (c.value.trim() + ' ' + t).trim().slice(0, 300); },
+
   async resolver(id) { await rpc('admin_denuncia_resolvida', { qual: id }); await abrir(); dizer('Denúncia resolvida.'); },
   async 'resolver-conversa'(id) { await rpc('admin_conversa_resolvida', { qual: id }); await abrir(); dizer('Denúncia resolvida.'); },
   async bloquear(id, b) { if (!await perguntar(`Bloquear ${b.dataset.nome}?`, 'Os anúncios somem do app e a pessoa não consegue mais usar a conta.', 'Bloquear')) return; await rpc('admin_bloquear', { pessoa: id, bloquear: true }); await abrir(); dizer('Pessoa bloqueada.'); },
