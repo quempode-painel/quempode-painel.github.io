@@ -1,0 +1,101 @@
+// Painel QuemPode: app separado, só para o responsável. O banco confere se a conta é de administrador em cada pedido.
+const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const $ = s => document.querySelector(s), tela = $('#tela');
+// tabela de preços: a mesma de app/app.js. GRATIS = true enquanto durar o lançamento.
+const PRECOS = { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, GRATIS = true;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
+const dinheiro = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const fone = t => String(t).replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
+const hora = q => new Date(q).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const dia = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+let sb, relogio;
+const dizer = t => { const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { m.hidden = true; }, 6000); };
+const certo = r => { if (r.error) throw r.error; return r.data; };
+const rpc = async (nome, args) => certo(await sb.rpc(nome, args));
+function traduzir(e) {
+  const t = e?.message || '';
+  if (/invalid login credentials/i.test(t)) return 'E-mail ou senha errados.';
+  if (/rate limit|too many/i.test(t)) return 'Muitas tentativas. Espere um minuto e tente de novo.';
+  if (/fetch|network|load failed/i.test(t)) return 'Sem conexão com a internet. Tente de novo.';
+  return e?.code === 'P0001' ? t : 'Não deu certo agora. Tente de novo em alguns instantes.';
+}
+function perguntar(titulo, texto, botao, motivo) {
+  const d = $('#dlg'); $('#dlg-t').textContent = titulo; $('#dlg-p').textContent = texto; $('#dlg-ok').textContent = botao;
+  $('#dlg-l').hidden = !motivo; $('#dlg-c').value = ''; $('#dlg-c').required = !!motivo; d.returnValue = ''; d.showModal();
+  return new Promise(r => d.addEventListener('close', () => r(d.returnValue === 'ok' ? { texto: $('#dlg-c').value.trim() } : null), { once: true }));
+}
+
+function telaEntrar(erro = '') {
+  $('#topo').hidden = true; document.title = 'Painel QuemPode'; navigator.clearAppBadge?.().catch(() => { });
+  tela.innerHTML = `<form id="f-entrar" class="entrar"><h1>Entrar no painel</h1><p class="fraco">Use o e-mail e a senha da sua conta de administrador do QuemPode.</p>
+    <label>E-mail<input id="email" type="email" autocomplete="username" required maxlength="120"></label><label>Senha<input id="senha" type="password" autocomplete="current-password" required maxlength="72"></label>
+    <label class="marcar"><input type="checkbox" id="mostrar">Mostrar senha</label><p class="erro" role="alert" ${erro ? '' : 'hidden'}>${esc(erro)}</p><button>Entrar</button>
+    <p class="fraco">Esqueceu ou ainda não criou a senha? <a href="${esc(C.app)}?p=entrar" target="_blank" rel="noopener">Crie uma nova no QuemPode</a> e volte aqui.</p></form>`;
+}
+const cartao = (v, extra, botoes) => {
+  const valor = v.valor ? dinheiro(v.valor) + (v.forma === 'diaria' ? ' por dia' : '') : 'Valor a combinar';
+  const junto = [v.almoco && 'com almoço', v.transporte && 'com transporte'].filter(Boolean).join(', ');
+  return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${v.forma === 'diaria' ? 'Diária' : 'Emprego'}, ${esc(v.tipo)}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
+    <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}, ${plural(v.dias, 'dia', 'dias')}. ` : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
+    <p class="fraco">${plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(PRECOS[v.semanas][v.urgente ? 1 : 0])}${GRATIS ? ' (grátis no lançamento)' : ''}</p>
+    ${v.detalhes ? `<p class="texto">${esc(v.detalhes)}</p>` : ''}<p class="fraco">Cadastro: ${esc(v.dono_nome)}, ${esc(fone(v.whatsapp))}</p>${extra}
+    <div class="acoes">${botoes}<button class="claro perigo" data-acao="bloquear" data-id="${esc(v.dono)}" data-nome="${esc(v.dono_nome)}">Bloquear pessoa</button></div></article>`;
+};
+const secao = (titulo, itens, vazio) => itens.length || vazio ? `<section><h2>${titulo}${itens.length ? ` <span class="quantos">${itens.length}</span>` : ''}</h2>${itens.length ? `<div class="grade">${itens.join('')}</div>` : `<p class="fraco">${vazio}</p>`}</section>` : '';
+async function abrir() {
+  let d;
+  try { d = await rpc('admin_painel'); }
+  catch (e) {
+    if (/permissão/.test(e?.message)) { await sb.auth.signOut(); return telaEntrar('Esta conta não é de administrador.'); }
+    if (/jwt|not authenticated|permission denied/i.test(e?.message)) return telaEntrar();
+    throw e;
+  }
+  const n = d.numeros, soma = f => n.aprovados.reduce((s, x) => s + f(x), 0), valor = soma(x => x.n * PRECOS[x.semanas][x.urgente ? 1 : 0]), aprovados = soma(x => x.n);
+  const dado = (numero, nome, detalhe) => `<div class="dado"><b>${numero}</b><span>${nome}</span>${detalhe ? `<small>${detalhe}</small>` : ''}</div>`;
+  const pendentes = d.analise.length + d.denuncias.length + d.conversas.length;
+  document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
+  $('#topo').hidden = false;
+  tela.innerHTML = secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
+    + secao('Anúncios denunciados', d.denuncias.map(v => cartao(v, `<p class="erro texto">Denúncia: ${esc(v.texto)}</p>`, `<button data-acao="recusar" data-id="${esc(v.id)}">Tirar do ar</button><button class="claro" data-acao="resolver" data-id="${esc(v.denuncia)}">Está tudo certo</button>`)))
+    + secao('Conversas denunciadas', d.conversas.map(c => `<article class="cartao"><h3>${esc(c.titulo)}</h3><p class="erro texto">${esc(c.quem_nome)} denunciou ${esc(c.acusado_nome)}: ${esc(c.texto)}</p><details><summary>Ler a conversa (${plural(c.copia.length, 'mensagem', 'mensagens')})</summary>${c.copia.map(m => `<p class="texto"><b>${esc(m.nome)}</b>, ${hora(m.quando)}<br>${esc(m.texto)}</p>`).join('')}</details><div class="acoes"><button data-acao="resolver-conversa" data-id="${esc(c.id)}">Está tudo certo</button><button class="claro perigo" data-acao="bloquear" data-id="${esc(c.acusado)}" data-nome="${esc(c.acusado_nome)}">Bloquear pessoa</button></div></article>`))
+    + `<section><h2>Números</h2><div class="dados">
+      ${dado(n.pessoas, n.pessoas === 1 ? 'pessoa cadastrada' : 'pessoas cadastradas', `${n.hoje} hoje, ${n.semana} nos últimos 7 dias`)}
+      ${dado(n.instalacoes, n.instalacoes === 1 ? 'celular com o app' : 'celulares com o app', `${n.instalacoes_semana} nos últimos 7 dias`)}
+      ${GRATIS ? dado(dinheiro(0), 'recebido', `Lançamento grátis. Pela tabela, seriam ${dinheiro(valor)} em ${plural(aprovados, 'anúncio aprovado', 'anúncios aprovados')}.`) : dado(dinheiro(valor), 'em anúncios aprovados', 'Soma pela tabela de preços. Não confere se o pagamento caiu.')}
+      ${dado(n.no_ar, n.no_ar === 1 ? 'anúncio no ar' : 'anúncios no ar')}
+      ${dado(n.candidaturas, n.candidaturas === 1 ? 'candidatura' : 'candidaturas', plural(n.conversas, 'conversa começada', 'conversas começadas'))}
+      ${dado(n.avisos, n.avisos === 1 ? 'pessoa com avisos ligados' : 'pessoas com avisos ligados')}</div>
+      <p class="fraco">Dos cadastros: ${n.trabalhar} para trabalhar, ${n.contratar} para contratar e ${n.ambos} para os dois.${n.incompletos ? ` Mais ${plural(n.incompletos, 'pessoa criou conta', 'pessoas criaram conta')} sem terminar o cadastro.` : ''}</p></section>`
+    + secao('Pessoas bloqueadas', d.bloqueados.map(p => `<article class="cartao"><h3>${esc(p.nome)}</h3><div class="acoes"><button class="claro" data-acao="desbloquear" data-id="${esc(p.id)}">Desbloquear</button></div></article>`));
+}
+const acoes = {
+  atualizar: async () => { await abrir(); dizer('Atualizado.'); },
+  async sair() { await sb.auth.signOut({ scope: 'local' }); telaEntrar(); },
+  async aprovar(id) { await rpc('admin_decidir', { qual: id, aprovar: true }); sb.functions?.invoke('avisar-vaga', { body: { vaga: id } }).catch(() => { }); await abrir(); dizer('Anúncio no ar.'); },
+  async recusar(id) { const r = await perguntar('Recusar ou tirar do ar', 'A pessoa vai ver o motivo e pode corrigir.', 'Confirmar', true); if (r) { await rpc('admin_decidir', { qual: id, aprovar: false, texto: r.texto }); await abrir(); dizer('Anúncio recusado.'); } },
+  async resolver(id) { await rpc('admin_denuncia_resolvida', { qual: id }); await abrir(); dizer('Denúncia resolvida.'); },
+  async 'resolver-conversa'(id) { await rpc('admin_conversa_resolvida', { qual: id }); await abrir(); dizer('Denúncia resolvida.'); },
+  async bloquear(id, b) { if (!await perguntar(`Bloquear ${b.dataset.nome}?`, 'Os anúncios somem do app e a pessoa não consegue mais usar a conta.', 'Bloquear')) return; await rpc('admin_bloquear', { pessoa: id, bloquear: true }); await abrir(); dizer('Pessoa bloqueada.'); },
+  async desbloquear(id) { await rpc('admin_bloquear', { pessoa: id, bloquear: false }); await abrir(); dizer('Pessoa desbloqueada.'); },
+};
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-acao]'); if (!b || b.disabled) return;
+  b.disabled = true; try { await acoes[b.dataset.acao](b.dataset.id, b); } catch (x) { console.warn(x); dizer(traduzir(x)); } finally { b.disabled = false; }
+});
+document.addEventListener('input', e => { if (e.target.id === 'mostrar') $('#senha').type = e.target.checked ? 'text' : 'password'; });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'f-entrar') return;
+  e.preventDefault(); const b = e.target.querySelector('button'), erro = e.target.querySelector('.erro'); if (b.disabled) return; b.disabled = true; erro.hidden = true;
+  try { certo(await sb.auth.signInWithPassword({ email: $('#email').value.trim().toLowerCase(), password: $('#senha').value })); await abrir(); }
+  catch (x) { console.warn(x); erro.textContent = traduzir(x); erro.hidden = false; } finally { b.disabled = false; }
+});
+// atualiza sozinho a cada minuto, sem atrapalhar quem está lendo ou respondendo
+const tentar = async () => { if (document.visibilityState !== 'visible' || $('#topo').hidden || $('#dlg').open || tela.querySelector('details[open]')) return; try { await abrir(); } catch (e) { console.warn(e); } };
+setInterval(tentar, 60000); document.addEventListener('visibilitychange', tentar);
+
+try {
+  sb = LOCAL ? (await import('../testes/nuvem-falsa.js')).sb : window.supabase.createClient(C.url, C.chave);
+  if ((await sb.auth.getSession()).data.session) await abrir(); else telaEntrar();
+} catch (e) { console.warn(e); tela.innerHTML = `<p>${esc(traduzir(e))}</p><a class="botao" href="./">Tentar de novo</a>`; }
+if (!LOCAL && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });

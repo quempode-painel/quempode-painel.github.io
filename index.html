@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Painel QuemPode</title><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#0b1f5e">
+<meta name="apple-mobile-web-app-title" content="Painel"><link rel="manifest" href="manifest.json"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header><img src="icone-192.png" alt="" width="40" height="40"><p>Painel <b>QuemPode</b></p><div id="topo" hidden><button type="button" class="claro" data-acao="atualizar">Atualizar</button><button type="button" class="claro" data-acao="sair">Sair</button></div></header>
+<main id="tela"><p>Carregando…</p></main>
+<dialog id="dlg" aria-labelledby="dlg-t"><form method="dialog"><h2 id="dlg-t"></h2><p id="dlg-p"></p><label id="dlg-l">Motivo<textarea id="dlg-c" rows="3" maxlength="300"></textarea></label><div class="acoes"><button id="dlg-ok" value="ok"></button><button value="" class="claro" formnovalidate>Voltar</button></div></form></dialog>
+<div id="msg" role="status" hidden></div>
+<script src="config.js?v=1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+<script type="module" src="painel.js?v=1"></script>
+</body>
+</html>
