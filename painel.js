@@ -2,7 +2,7 @@
 const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = s => document.querySelector(s), tela = $('#tela');
 // tabela de preços: a mesma de app/app.js. A cobrança liga e desliga na aba Números.
-const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 1;
+const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 2.5;
 const custo = v => v.forma === 'rapido' ? PRECO_RAPIDO : PRECOS[v.forma][v.semanas][v.urgente ? 1 : 0];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
