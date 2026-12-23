@@ -2,7 +2,8 @@
 const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = s => document.querySelector(s), tela = $('#tela');
 // tabela de preços: a mesma de app/app.js. GRATIS = true enquanto durar o lançamento.
-const PRECOS = { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, GRATIS = true;
+const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 1, GRATIS = true;
+const custo = v => v.forma === 'rapido' ? PRECO_RAPIDO : PRECOS[v.forma][v.semanas][v.urgente ? 1 : 0];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
 const dinheiro = v => Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -36,9 +37,9 @@ function telaEntrar(erro = '') {
 const cartao = (v, extra, botoes) => {
   const valor = v.valor ? dinheiro(v.valor) + ' ' + ({ hora: 'por hora', dia: 'por dia', servico: 'pelo serviço', mes: 'por mês' })[v.cobranca] : 'Valor a combinar';
   const junto = [v.almoco && 'com almoço', v.transporte && 'com transporte'].filter(Boolean).join(', ');
-  return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${v.forma === 'diaria' ? 'Serviço ou diária' : 'Emprego'}. ${esc(v.tipo)}${v.servico ? ': ' + esc(v.servico) : ''}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
-    <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}. ` : v.forma === 'diaria' ? 'Data a combinar. ' : ''}${v.dias ? plural(v.dias, 'dia', 'dias') + '. ' : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
-    <p class="fraco">${plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(PRECOS[v.semanas][v.urgente ? 1 : 0])}${GRATIS ? ' (grátis no lançamento)' : ''}</p>
+  return `<article class="cartao"><h3>${esc(v.titulo)}</h3><p>${{ rapido: 'Serviço rápido', diaria: 'Diária', emprego: 'Emprego' }[v.forma]}. ${esc(v.tipo)}${v.servico ? ': ' + esc(v.servico) : ''}. <b>${valor}</b>${junto ? ', ' + junto : ''}</p>
+    <p>${esc(v.lugar)}. ${v.inicio ? `Começa ${dia(v.inicio)}. ` : v.forma === 'diaria' ? 'Data a combinar. ' : ''}${v.horario ? 'Horário: ' + esc(v.horario) + '. ' : ''}${v.dias ? plural(v.dias, 'dia', 'dias') + '. ' : ''}${plural(v.pessoas, 'vaga', 'vagas')}.</p><p>Anunciante: ${esc(v.quem)}</p>
+    <p class="fraco">${v.forma === 'rapido' ? '3 dias' : plural(v.semanas, 'semana', 'semanas')}${v.urgente ? ', urgente' : ''}: ${dinheiro(custo(v))}${GRATIS ? ' (grátis no lançamento)' : ''}</p>
     ${v.detalhes ? `<p class="texto">${esc(v.detalhes)}</p>` : ''}<p class="fraco">Cadastro: ${esc(v.dono_nome)}, ${esc(fone(v.whatsapp))}</p>${extra}
     <div class="acoes">${botoes}<button class="claro perigo" data-acao="bloquear" data-id="${esc(v.dono)}" data-nome="${esc(v.dono_nome)}">Bloquear pessoa</button></div></article>`;
 };
@@ -56,7 +57,7 @@ async function abrir() {
 const ABAS = { aprovar: 'Aprovar', denuncias: 'Denúncias', servicos: 'Serviços', numeros: 'Números' };
 function desenhar() {
   const d = dados;
-  const n = d.numeros, soma = f => n.aprovados.reduce((s, x) => s + f(x), 0), valor = soma(x => x.n * PRECOS[x.semanas][x.urgente ? 1 : 0]), aprovados = soma(x => x.n);
+  const n = d.numeros, soma = f => n.aprovados.reduce((s, x) => s + f(x), 0), valor = soma(x => x.n * custo(x)), aprovados = soma(x => x.n);
   const dado = (numero, nome, detalhe) => `<div class="dado"><b>${numero}</b><span>${nome}</span>${detalhe ? `<small>${detalhe}</small>` : ''}</div>`;
   const pendentes = d.analise.length + d.denuncias.length + d.conversas.length;
   document.title = (pendentes ? `(${pendentes}) ` : '') + 'Painel QuemPode'; (pendentes ? navigator.setAppBadge?.(pendentes) : navigator.clearAppBadge?.())?.catch(() => { });
