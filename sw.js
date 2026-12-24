@@ -1,5 +1,5 @@
 // Deixa instalar como aplicativo. Ao publicar mudança: aumente a VERSAO aqui e o ?v= no index.html.
-const VERSAO = 'painel-v16';
+const VERSAO = 'painel-v17';
 const ARQUIVOS = ['./', 'style.css', 'config.js', 'painel.js', 'manifest.json', 'icone-192.png', 'aviso.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('painel-') && k !== VERSAO).map(k => caches.delete(k)))).then(() => self.clients.claim())));
@@ -14,7 +14,7 @@ self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { }
   e.waitUntil(self.clients.matchAll({ type: 'window' }).then(abas => {
     const aberto = abas.filter(a => a.visibilityState === 'visible'); aberto.forEach(a => a.postMessage({ chegou: true })); // o painel aberto toca o som dele e atualiza
-    return self.registration.showNotification(d.titulo || 'Painel Trampo Certo', { body: d.corpo || 'Tem novidade no painel.', tag: d.tag, icon: 'icone-192.png', badge: 'aviso.png', silent: aberto.length > 0, ...(aberto.length ? {} : { vibrate: [90, 60, 140] }), timestamp: Date.now(), actions: [{ action: 'abrir', title: 'Abrir painel' }] });
+    return self.registration.showNotification(d.titulo || 'Painel Dia Ganho', { body: d.corpo || 'Tem novidade no painel.', tag: d.tag, icon: 'icone-192.png', badge: 'aviso.png', silent: aberto.length > 0, ...(aberto.length ? {} : { vibrate: [90, 60, 140] }), timestamp: Date.now(), actions: [{ action: 'abrir', title: 'Abrir painel' }] });
   }));
 });
 self.addEventListener('notificationclick', e => {
