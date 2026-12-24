@@ -79,10 +79,27 @@ async function inscricao() {
   if (LOCAL) { const e = localStorage.getItem('aviso-painel-teste'); return e && { endpoint: e, keys: { p256dh: 'chave-de-teste-123', auth: 'segredo-teste' } }; }
   try { return (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.toJSON() || null; } catch { return null; }
 }
+// cria a inscrição deste celular. O serviço do celular às vezes falha na primeira vez: tenta até 4 vezes
+async function inscrever(doZero) {
+  const { pushManager: pm } = await navigator.serviceWorker.ready;
+  if (doZero) await (await pm.getSubscription())?.unsubscribe().catch(() => { }); // a antiga pode ter vencido
+  for (let n = 1; ; n++) {
+    try { return (await pm.getSubscription() || await pm.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) })).toJSON(); }
+    catch (e) {
+      console.warn(e); if (n === 4) throw Object.assign(new Error(`O celular não conseguiu ativar os avisos agora. Confira a internet e tente de novo. (${e.name})`), { code: 'P0001' });
+      await new Promise(r => setTimeout(r, n * 1000));
+    }
+  }
+}
+// o celular já tinha deixado avisar, mas a inscrição sumiu (saiu da conta, limpou os dados): liga de novo sozinho
+async function religarAviso() {
+  try { await rpc('admin_aviso', { p: await inscrever(), ligar: true }); avisoLigado = true; document.querySelector('.convite')?.remove(); } catch (e) { console.warn(e); }
+}
 async function conferirAviso() { // uma vez por abertura: garante que este celular continua na lista
   if (!confereAviso) return; confereAviso = false;
-  const s = podeAvisar() && (LOCAL || Notification.permission === 'granted') && await inscricao(); avisoLigado = !!s;
+  const pode = podeAvisar() && (LOCAL || Notification.permission === 'granted'), s = pode && await inscricao(); avisoLigado = !!s;
   if (s) await rpc('admin_aviso', { p: s, ligar: true }).catch(e => { console.warn(e); avisoLigado = false; });
+  else if (pode && !LOCAL && !localStorage.getItem('avisos-desligou')) religarAviso();
 }
 document.addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { } });
 function tocar() {
@@ -99,7 +116,7 @@ async function desligarAviso() {
   if (LOCAL) localStorage.removeItem('aviso-painel-teste'); else await (await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription())?.unsubscribe().catch(() => { });
   avisoLigado = false;
 }
-const caixaAvisos = () => avisoLigado ? '' : `<section class="cartao convite"><h2>Quer ser avisado no celular?</h2><p>Chega uma notificação quando tiver anúncio novo, pagamento ou empresa para conferir.</p>${podeAvisar() ? '<div class="acoes"><button data-acao="ligar-aviso">Ativar avisos</button></div>' : `<p class="fraco">${/iphone|ipad/i.test(navigator.userAgent) ? 'No iPhone, instale o painel na tela de início e abra por lá.' : 'Este navegador não recebe avisos. Tente pelo Chrome.'}</p>`}</section>`;
+const caixaAvisos = () => avisoLigado ? '' : `<section class="cartao convite"><h2>Avisos desligados neste celular</h2><p>Você não vai receber notificação de anúncio novo, pagamento nem empresa para conferir.</p>${podeAvisar() ? '<div class="acoes"><button data-acao="ligar-aviso">Ativar avisos</button></div>' : `<p class="fraco">${/iphone|ipad/i.test(navigator.userAgent) ? 'No iPhone, instale o painel na tela de início e abra por lá.' : 'Este navegador não recebe avisos. Tente pelo Chrome.'}</p>`}</section>`;
 const CHAVES = { aleatoria: 'Chave aleatória', celular: 'Celular', email: 'E-mail', documento: 'CPF ou CNPJ' };
 const tipoDaChave = c => /@/.test(c) ? 'email' : /^\+/.test(c) ? 'celular' : /^\d+$/.test(c) ? 'documento' : 'aleatoria';
 const limparChave = (t, c) => t === 'celular' ? '+55' + c.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') : t === 'documento' ? c.replace(/\D/g, '') : c.trim().toLowerCase();
@@ -203,12 +220,11 @@ const acoes = {
     if (LOCAL) localStorage.setItem('aviso-painel-teste', 'https://teste.local/painel-' + crypto.randomUUID());
     else {
       if (await Notification.requestPermission() !== 'granted') return dizer('Os avisos ficaram bloqueados. Libere as notificações do Painel Trampo Certo nas configurações do celular.');
-      const reg = await navigator.serviceWorker.ready;
-      if (!await reg.pushManager.getSubscription()) await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) });
+      await inscrever(true);
     }
-    await rpc('admin_aviso', { p: await inscricao(), ligar: true }); avisoLigado = true; desenhar(); dizer('Pronto! Você vai ser avisado neste celular.');
+    await rpc('admin_aviso', { p: await inscricao(), ligar: true }); avisoLigado = true; localStorage.removeItem('avisos-desligou'); desenhar(); dizer('Pronto! Você vai ser avisado neste celular.');
   },
-  async 'desligar-aviso'() { await desligarAviso(); desenhar(); dizer('Avisos desligados neste celular.'); },
+  async 'desligar-aviso'() { await desligarAviso(); localStorage.setItem('avisos-desligou', '1'); desenhar(); dizer('Avisos desligados neste celular.'); },
   async 'parar-cobranca'() {
     if (!await perguntar('Parar de cobrar?', 'Anunciar volta a ser grátis.' + (dados.pagamentos.length ? ` ${plural(dados.pagamentos.length, 'anúncio que esperava', 'anúncios que esperavam')} pagamento vai para o ar agora.` : ''), 'Parar de cobrar')) return;
     await rpc('admin_cobranca', { ligar: false, chave_pix: '', recebedor: '' }); await abrir(); dizer('Cobrança desligada.');
