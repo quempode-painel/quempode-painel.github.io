@@ -68,7 +68,7 @@ async function abrir() {
     if (/jwt|not authenticated|permission denied/i.test(e?.message)) return telaEntrar();
     throw e;
   }
-  dados = d; await conferirAviso(); desenhar();
+  dados = d; conferirAviso(); desenhar();
 }
 // ===== avisos no celular do responsável. A chave é a pública, a mesma do app =====
 const CHAVE_AVISOS = 'BOGhJotEj4rXUt2d5AkAdmjHw6ANk5j2OBl52G5H2ZurT586SE69L6Krinv4O5wccl9cgx7BWVRYwgfUNhDF9L0';
@@ -79,28 +79,31 @@ async function inscricao() {
   if (LOCAL) { const e = localStorage.getItem('aviso-painel-teste'); return e && { endpoint: e, keys: { p256dh: 'chave-de-teste-123', auth: 'segredo-teste' } }; }
   try { return (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.toJSON() || null; } catch { return null; }
 }
-// cria a inscrição deste celular. O serviço do celular às vezes falha na primeira vez: tenta até 4 vezes
-async function inscrever(doZero) {
-  const { pushManager: pm } = await navigator.serviceWorker.ready;
-  if (doZero) await (await pm.getSubscription())?.unsubscribe().catch(() => { }); // a antiga pode ter vencido
-  for (let n = 1; ; n++) {
-    try { return (await pm.getSubscription() || await pm.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) })).toJSON(); }
-    catch (e) {
-      console.warn(e); if (n === 4) throw Object.assign(new Error(`O celular não conseguiu ativar os avisos agora. Confira a internet e tente de novo. (${e.name})`), { code: 'P0001' });
-      await new Promise(r => setTimeout(r, n * 1000));
-    }
+// usa a ligação que o celular já tem. Criar uma nova às vezes falha no Android: tenta várias vezes, sozinho
+async function inscrever() {
+  for (const espera of [1, 2, 3, 5, 8, 13, 0]) {
+    try { const { pushManager: pm } = await navigator.serviceWorker.ready; return (await pm.getSubscription() || await pm.subscribe({ userVisibleOnly: true, applicationServerKey: b64(CHAVE_AVISOS) })).toJSON(); }
+    catch (e) { console.warn(e); if (!espera) throw e; await new Promise(r => setTimeout(r, espera * 1000)); }
   }
 }
-// o celular já tinha deixado avisar, mas a inscrição sumiu (saiu da conta, limpou os dados): liga de novo sozinho
-async function religarAviso() {
-  try { await rpc('admin_aviso', { p: await inscrever(), ligar: true }); avisoLigado = true; erroAviso = ''; } catch (e) { console.warn(e); erroAviso = traduzir(e); }
-  document.querySelectorAll('.convite').forEach(c => { c.outerHTML = caixaAvisos(); });
+// só o tipo do erro, para achar o defeito nos registros
+const contarFalha = e => { if (!LOCAL) sb.functions.invoke('avisar-vaga?falha=' + encodeURIComponent(`painel ${e?.name}: ${String(e?.message).slice(0, 90)}`), { method: 'GET' }).catch(() => { }); };
+let ligando = null;
+const permitiu = () => podeAvisar() && (LOCAL ? !!localStorage.getItem('aviso-painel-teste') : Notification.permission === 'granted');
+const trocarQuadro = () => document.querySelectorAll('.convite').forEach(c => { c.outerHTML = caixaAvisos(); });
+function ligarAviso() { // roda por trás e nunca duas vezes ao mesmo tempo
+  ligando ||= (async () => {
+    try { await rpc('admin_aviso', { p: LOCAL ? await inscricao() : await inscrever(), ligar: true }); avisoLigado = true; erroAviso = ''; }
+    catch (e) { console.warn(e); contarFalha(e); avisoLigado = false; confereAviso = true; erroAviso = `O celular ainda não conseguiu ligar os avisos. O Painel tenta de novo a cada minuto. (${e?.name || 'erro'}: ${String(e?.message || '').slice(0, 90)})`; }
+    ligando = null; trocarQuadro();
+  })();
+  return ligando;
 }
-async function conferirAviso() { // ao abrir e ao voltar para o painel: garante que este celular continua na lista
+// quem já permitiu não precisa tocar em nada: liga sozinho ao abrir e ao voltar para o painel
+function conferirAviso() {
   if (!confereAviso) return; confereAviso = false;
-  const pode = podeAvisar() && (LOCAL || Notification.permission === 'granted'), s = pode && await inscricao(); avisoLigado = !!s;
-  if (s) await rpc('admin_aviso', { p: s, ligar: true }).catch(e => { console.warn(e); avisoLigado = false; });
-  else if (pode && !LOCAL && !localStorage.getItem('avisos-desligou')) religarAviso();
+  if (!permitiu() || localStorage.getItem('avisos-desligou')) { avisoLigado = false; return; }
+  ligarAviso();
 }
 document.addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); if (audio.state === 'suspended') audio.resume(); } catch { } });
 function tocar() {
@@ -114,7 +117,6 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.chegou) 
 async function desligarAviso() {
   const s = await inscricao(); if (!s) return;
   await rpc('admin_aviso', { p: { endpoint: s.endpoint }, ligar: false });
-  if (LOCAL) localStorage.removeItem('aviso-painel-teste'); else await (await (await navigator.serviceWorker.getRegistration()).pushManager.getSubscription())?.unsubscribe().catch(() => { });
   avisoLigado = false;
 }
 // quadro dos avisos: ligado, desligado ou bloqueado no celular (com o passo a passo). O motivo do erro fica na tela
@@ -122,6 +124,7 @@ const bloqueado = () => !LOCAL && podeAvisar() && Notification.permission === 'd
 const quadro = (titulo, dentro) => `<section class="cartao convite"><h2>${titulo}</h2>${dentro}</section>`;
 const caixaAvisos = () => avisoLigado ? quadro('Avisos ativados', '<p class="bom">Você recebe notificação de anúncio novo, pagamento e empresa para conferir.</p><p>Deseja desativar?</p><div class="acoes"><button class="claro" data-acao="desligar-aviso">Desativar avisos</button></div>')
   : !podeAvisar() ? quadro('Avisos desligados neste celular', `<p class="fraco">${/iphone|ipad/i.test(navigator.userAgent) ? 'No iPhone, instale o painel na tela de início e abra por lá.' : 'Este navegador não recebe avisos. Tente pelo Chrome.'}</p>`)
+  : ligando ? quadro('Ligando os avisos...', '<p>Você já permitiu. Pode continuar usando o Painel.</p>')
   : bloqueado() ? quadro('As notificações estão bloqueadas', `<p>O celular não deixa o Painel avisar você. Para liberar:</p>${matchMedia('(display-mode: standalone)').matches
     ? '<ol><li>Na tela do celular, segure o dedo no ícone do Painel.</li><li>Toque em "Informações do app" (ou no "i").</li><li>Toque em "Notificações" e ligue.</li><li>Volte aqui e toque no botão abaixo.</li></ol>'
     : '<ol><li>Toque no desenho ao lado do endereço, em cima da tela.</li><li>Toque em "Permissões" e depois em "Notificações".</li><li>Escolha "Permitir".</li><li>Volte aqui e toque no botão abaixo.</li></ol>'}<div class="acoes"><button data-acao="ligar-aviso">Já liberei, ativar avisos</button></div>`)
@@ -225,17 +228,13 @@ const acoes = {
     if (!await perguntar('Recusar o cadastro da empresa?', 'A logo e o selo não aparecem nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
     await rpc('admin_empresa', { qual: id, aceitar: false }); await abrir(); dizer('Cadastro da empresa recusado.');
   },
-  async 'ligar-aviso'(_, b) {
-    b.textContent = 'Ativando...'; erroAviso = '';
-    try {
-      if (LOCAL) localStorage.setItem('aviso-painel-teste', 'https://teste.local/painel-' + crypto.randomUUID());
-      else {
-        const r = await Notification.requestPermission();
-        if (r !== 'granted') { erroAviso = 'Falta permitir: quando o celular perguntar, toque em "Permitir".'; return dizer(r === 'denied' ? 'As notificações estão bloqueadas. Siga os passos do quadro.' : erroAviso); }
-        await inscrever(true);
-      }
-      await rpc('admin_aviso', { p: await inscricao(), ligar: true }); avisoLigado = true; localStorage.removeItem('avisos-desligou'); dizer('Pronto! Avisos ativados neste celular.');
-    } catch (e) { console.warn(e); erroAviso = traduzir(e); dizer(erroAviso); } finally { desenhar(); }
+  async 'ligar-aviso'() { // permitiu: a ligação termina por trás, e o quadro mostra como está
+    if (LOCAL) localStorage.setItem('aviso-painel-teste', 'https://teste.local/painel-' + crypto.randomUUID());
+    else {
+      const r = await Notification.requestPermission();
+      if (r !== 'granted') { erroAviso = r === 'denied' ? '' : 'Quando o celular perguntar, toque em "Permitir".'; trocarQuadro(); return dizer(erroAviso || 'As notificações estão bloqueadas. Siga os passos do quadro.'); }
+    }
+    localStorage.removeItem('avisos-desligou'); const espera = ligarAviso(); trocarQuadro(); await espera; if (avisoLigado) dizer('Pronto! Avisos ativados neste celular.');
   },
   async 'desligar-aviso'() { await desligarAviso(); localStorage.setItem('avisos-desligou', '1'); desenhar(); dizer('Avisos desligados neste celular.'); },
   async 'parar-cobranca'() {
