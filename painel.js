@@ -2,8 +2,9 @@
 const C = window.CONFIG, LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = s => document.querySelector(s), tela = $('#tela');
 // tabela de preços: a mesma de app/app.js. A cobrança liga e desliga na aba Números.
-const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 2.5;
-const PLANOS = { basico: 'Básico', pro: 'Profissional' };
+const PRECOS = { diaria: { 1: [5, 10], 2: [7.5, 15], 3: [10, 20] }, emprego: { 1: [10, 20], 2: [15, 30], 3: [20, 40] } }, PRECO_RAPIDO = 2.5, RAPIDO = false; // RAPIDO: serviço rápido desligado por enquanto
+
+const PLANOS = { pro: 'Profissional' };
 const custo = v => v.forma === 'rapido' ? PRECO_RAPIDO : PRECOS[v.forma][v.semanas][v.urgente ? 1 : 0];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const plural = (n, a, b) => `${n} ${n == 1 ? a : b}`;
@@ -11,7 +12,7 @@ const dinheiro = v => Number(v).toLocaleString('pt-BR', { style: 'currency', cur
 const fone = t => String(t).replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
 const hora = q => new Date(q).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const dia = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
-let sb, relogio, dados, aba = 'aprovar', tipoVisto = 'rapido';
+let sb, relogio, dados, aba = 'aprovar', tipoVisto = RAPIDO ? 'rapido' : 'diaria';
 const dizer = t => { const m = $('#msg'); m.textContent = t; m.hidden = false; clearTimeout(relogio); relogio = setTimeout(() => { m.hidden = true; }, 6000); };
 const certo = r => { if (r.error) throw r.error; return r.data; };
 const rpc = async (nome, args) => certo(await sb.rpc(nome, args));
@@ -56,6 +57,8 @@ const empresa = (e, botoes, extra = '') => { const d = e.dados, igual = (a, b) =
   const l = e.plano || {};
   return `<article class="cartao">${e.logo ? `<img class="logo" src="${esc(e.logo)}" alt="Logo de ${esc(e.nome)}">` : '<p class="erro">Sem logo</p>'}<h3>${esc(e.nome)}</h3><p class="${l.ativo ? 'bom' : 'fraco'}">${l.ativo ? `Plano ${PLANOS[l.plano]}${l.gratis ? ' (grátis)' : ''} até ${new Date(l.ate).toLocaleDateString('pt-BR')}: com selo de verificada` : l.plano ? 'Plano vencido: sem selo' : 'Sem plano: sem selo'}</p>${l.pedido && !l.avisou ? `<p class="fraco">Escolheu o plano ${PLANOS[l.pedido]} (${dinheiro(l.falta)}), mas ainda não pagou.</p>` : ''}<p>${esc(d.razao)}${d.mei ? ' (MEI)' : ''}</p><p>CNPJ ${esc(e.cnpj.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5'))}, ${esc(d.situacao.toLowerCase())}. ${esc(d.atividade)}</p><p>${esc(d.endereco)}. ${esc(d.cidade)}</p>
     <p>Telefone: ${esc(fone(e.telefone))}${igual(d.telefone, e.telefone)}</p><p>E-mail: ${esc(e.email)}${igual(d.email, e.email)}</p><p class="fraco">Cadastro feito por ${esc(e.dono_nome)}, ${esc(fone(e.whatsapp))}, ${esc(e.conta)}</p>${extra}<div class="acoes">${botoes}</div></article>`; };
+// prometemos resposta em até 72 horas
+const prazo = e => { const ate = new Date(e.mudou_em).getTime() + 72 * 36e5; return `<p class="${ate < Date.now() ? 'erro' : 'bom'}">Enviado em ${hora(e.mudou_em)}. ${ate < Date.now() ? 'O prazo de 72 horas passou' : 'Responda até'} ${ate < Date.now() ? 'em ' : ''}${hora(ate)}.</p>`; };
 const secao = (titulo, itens, vazio) => itens.length || vazio ? `<section><h2>${titulo}${itens.length ? ` <span class="quantos">${itens.length}</span>` : ''}</h2>${itens.length ? `<div class="grade">${itens.join('')}</div>` : `<p class="fraco">${vazio}</p>`}</section>` : '';
 async function abrir() {
   let d;
@@ -101,7 +104,7 @@ const CHAVES = { aleatoria: 'Chave aleatória', celular: 'Celular', email: 'E-ma
 const tipoDaChave = c => /@/.test(c) ? 'email' : /^\+/.test(c) ? 'celular' : /^\d+$/.test(c) ? 'documento' : 'aleatoria';
 const limparChave = (t, c) => t === 'celular' ? '+55' + c.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') : t === 'documento' ? c.replace(/\D/g, '') : c.trim().toLowerCase();
 const avisar = async body => { try { return (await sb.functions.invoke('avisar-vaga', { body })).data?.enviados || 0; } catch (e) { console.warn(e); return 0; } };
-const TIPOS = { rapido: ['Rápido', 'Serviço rápido'], diaria: ['Diária', 'Diária'], emprego: ['Emprego', 'Emprego (carteira assinada)'] };
+const TIPOS = { ...(RAPIDO && { rapido: ['Rápido', 'Serviço rápido'] }), diaria: ['Diária', 'Diária'], emprego: ['Emprego', 'Emprego (carteira assinada)'] };
 const contaTipo = a => { const n = a.servicos.filter(s => s[tipoVisto]).length; return n ? `${n} de ${a.servicos.length} aparecem` : 'A área toda está escondida'; };
 const ABAS = { aprovar: 'Aprovar', denuncias: 'Denúncias', servicos: 'Serviços', numeros: 'Números' };
 function desenhar() {
@@ -121,12 +124,12 @@ function desenhar() {
   aprovar: () => caixaAvisos() + secao('Conferir pagamento', conferir.map(v => cartao(v, `<p class="bom">Disse que pagou ${dinheiro(v.falta)} em ${hora(v.avisou)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button><button class="claro" data-acao="nao-caiu" data-id="${esc(v.id)}">Não caiu</button>`)))
     + secao('Conferir pagamento de plano', planos.map(e => empresa(e, `<button data-acao="plano-recebido" data-id="${esc(e.pessoa)}">Recebi, ativar plano</button><button class="claro" data-acao="plano-nao" data-id="${esc(e.pessoa)}">Não caiu</button>`, `<p class="bom">Disse que pagou ${dinheiro(e.plano.falta)} pelo plano ${PLANOS[e.plano.pedido]} em ${hora(e.plano.avisou)}. Código no Pix: ${esc(e.plano.codigo)}</p>`)))
     + secao('Esperando você aprovar', d.analise.map(v => cartao(v, '', `<button data-acao="aprovar" data-id="${esc(v.id)}">Aprovar</button><button class="claro" data-acao="recusar" data-id="${esc(v.id)}">Recusar</button>`)), 'Nenhum anúncio esperando.')
-    + secao('Empresas para conferir', novas.map(e => empresa(e, `<button data-acao="empresa-ok" data-id="${esc(e.pessoa)}">Confirmar</button><button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Recusar</button>`)))
+    + secao('Empresas para conferir', novas.map(e => empresa(e, `<button data-acao="empresa-ok" data-id="${esc(e.pessoa)}">Aceitar empresa</button><button class="claro" data-acao="empresa-nao" data-id="${esc(e.pessoa)}">Recusar</button>`, prazo(e))))
     + secao('Aceitos, esperando o Pix', esperando.map(v => cartao(v, `<p class="fraco">Falta pagar ${dinheiro(v.falta)}. Código no Pix: ${esc(v.codigo)}</p>`, `<button data-acao="recebido" data-id="${esc(v.id)}">Recebi, colocar no ar</button>`))),
   denuncias: () => secao('Anúncios denunciados', d.denuncias.map(v => cartao(v, `<p class="erro texto">Denúncia: ${esc(v.texto)}</p>`, `<button data-acao="recusar" data-id="${esc(v.id)}">Tirar do ar</button><button class="claro" data-acao="resolver" data-id="${esc(v.denuncia)}">Está tudo certo</button>`)), 'Nenhum anúncio denunciado.')
     + secao('Conversas denunciadas', d.conversas.map(c => `<article class="cartao"><h3>${esc(c.titulo)}</h3><p class="erro texto">${esc(c.quem_nome)} denunciou ${esc(c.acusado_nome)}: ${esc(c.texto)}</p><details><summary>Ler a conversa (${plural(c.copia.length, 'mensagem', 'mensagens')})</summary>${c.copia.map(m => `<p class="texto"><b>${esc(m.nome)}</b>, ${hora(m.quando)}<br>${esc(m.texto)}</p>`).join('')}</details><div class="acoes"><button data-acao="resolver-conversa" data-id="${esc(c.id)}">Está tudo certo</button><button class="claro perigo" data-acao="bloquear" data-id="${esc(c.acusado)}" data-nome="${esc(c.acusado_nome)}">Bloquear pessoa</button></div></article>`), 'Nenhuma conversa denunciada.')
     + secao('Pessoas bloqueadas', d.bloqueados.map(p => `<article class="cartao"><h3>${esc(p.nome)}</h3><div class="acoes"><button class="claro" data-acao="desbloquear" data-id="${esc(p.id)}">Desbloquear</button></div></article>`), 'Ninguém bloqueado.'),
-  servicos: () => `<section><h2>Adicionar serviço</h2><p class="fraco">O serviço novo entra nos três tipos. Depois, esconda onde não quiser.</p><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
+  servicos: () => `<section><h2>Adicionar serviço</h2><p class="fraco">O serviço novo entra em Diária e em Emprego. Depois, esconda onde não quiser.</p><form id="f-servico" class="cartao"><label>Área<select id="s-area">${d.areas.map(a => `<option value="${esc(a.area)}">${esc(a.area)}</option>`).join('')}<option value="">Criar uma área nova</option></select></label>
       <label id="s-nova-l" hidden>Nome da área nova<input id="s-nova" minlength="2" maxlength="30" placeholder="Ex.: Festas e eventos"></label><label>Nome do serviço<input id="s-nome" required minlength="2" maxlength="40" autocomplete="off" placeholder="Ex.: Montador de móveis"></label><div class="acoes"><button>Adicionar</button></div></form></section>
     <section><h2>O que aparece em cada tipo</h2>
       <div class="tipos" role="group" aria-label="Tipo de anúncio">${Object.entries(TIPOS).map(([k, t]) => `<button type="button" data-acao="tipo" data-id="${k}" aria-pressed="${k === tipoVisto}">${t[0]}</button>`).join('')}</div>
@@ -189,8 +192,8 @@ const acoes = {
     await rpc('admin_plano', { qual: id, recebido: false }); await abrir(); dizer('Pedimos o pagamento de novo.');
   },
   async 'empresa-ok'(id) {
-    if (!await perguntar('Confirmar a empresa?', 'O CNPJ existe, mas qualquer pessoa pode digitar o CNPJ de outra. Na dúvida, ligue para o telefone da Receita antes. Confira também se a logo é mesmo dela. A logo aparece nos anúncios; o selo de verificada, só com plano mensal.', 'Confirmar')) return;
-    await rpc('admin_empresa', { qual: id, aceitar: true }); await abrir(); dizer('Empresa confirmada.');
+    if (!await perguntar('Aceitar a empresa?', 'O CNPJ existe, mas qualquer pessoa pode digitar o CNPJ de outra. Na dúvida, ligue para o telefone da Receita antes. Confira também se a logo é mesmo dela. A logo aparece nos anúncios; o selo de verificada, só com plano mensal.', 'Aceitar')) return;
+    await rpc('admin_empresa', { qual: id, aceitar: true }); await abrir(); dizer('Empresa aceita. A pessoa vê a resposta no sino.');
   },
   async 'empresa-nao'(id) {
     if (!await perguntar('Recusar o cadastro da empresa?', 'A logo e o selo não aparecem nos anúncios. A pessoa vê que não foi aprovado e pode corrigir.', 'Recusar')) return;
