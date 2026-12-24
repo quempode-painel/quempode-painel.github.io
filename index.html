@@ -1,19 +1,25 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Painel Dia Ganho</title><meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#0b1f5e">
-<meta name="apple-mobile-web-app-title" content="Painel"><link rel="manifest" href="manifest.json?v=2"><link rel="icon" href="icone-192.png?v=2"><link rel="apple-touch-icon" href="icone-192.png?v=2">
-<link rel="stylesheet" href="style.css?v=7">
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel Dia Ganho mudou de endereço</title><meta name="robots" content="noindex"><meta name="theme-color" content="#0b1f5e">
+<link rel="canonical" href="https://dia-ganho-painel.github.io/">
+<style>body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;box-sizing:border-box;background:#0b1f5e;color:#fff;font:18px/1.5 Arial,sans-serif;text-align:center}h1{font-size:26px;margin:0}p{margin:0;max-width:34ch}a{background:#ffc22e;color:#0b1f5e;font-weight:700;padding:14px 24px;border-radius:12px;text-decoration:none}</style>
 </head>
 <body>
-<header><img src="icone-192.png?v=2" alt="" width="40" height="40"><p>Painel <b>Dia Ganho</b></p><div id="topo" hidden><button type="button" class="claro" data-acao="atualizar">Atualizar</button><button type="button" class="claro" data-acao="sair">Sair</button></div></header>
-<nav id="abas" aria-label="Partes do painel" hidden></nav>
-<main id="tela"><p>Carregando…</p></main>
-<dialog id="dlg" aria-labelledby="dlg-t"><form method="dialog"><h2 id="dlg-t"></h2><p id="dlg-p"></p><div class="motivos" id="dlg-m" hidden></div><label id="dlg-l">Motivo<textarea id="dlg-c" rows="5" maxlength="300"></textarea></label><div class="acoes"><button id="dlg-ok" value="ok"></button><button value="" class="claro" formnovalidate>Voltar</button></div></form></dialog>
-<div id="msg" role="status" hidden></div>
-<script src="config.js?v=2"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
-<script type="module" src="painel.js?v=16"></script>
+<h1>O Painel Dia Ganho mudou de endereço</h1>
+<p>Estamos levando você para o novo. Se você tinha o aplicativo instalado, instale de novo por lá.</p>
+<a id="ir" href="https://dia-ganho-painel.github.io/">Abrir o Painel Dia Ganho</a>
+<script>
+// Leva para o endereço novo e desliga os avisos e a cópia guardada do antigo, para não chegar aviso repetido.
+const novo = 'https://dia-ganho-painel.github.io/' + location.search + location.hash;
+document.getElementById('ir').href = novo;
+const limpar = async () => {
+  const r = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+  if (r) { const s = r.pushManager && await r.pushManager.getSubscription(); if (s) await s.unsubscribe(); await r.unregister(); }
+  if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+};
+Promise.race([limpar().catch(() => {}), new Promise(ok => setTimeout(ok, 3000))]).then(() => location.replace(novo));
+</script>
 </body>
 </html>
